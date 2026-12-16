@@ -14,8 +14,8 @@ Pygame nem do projeto Unreal.
 
 ## Estado atual
 
-Etapa 1: scaffold, git, direção de arte e cenário de iluminação. Sem jogador nem
-combate ainda.
+Etapa 2: player em terceira pessoa (andar, correr, pular), câmera com mouse e
+lock-on em alvos do grupo `enemy`. Ainda sem combate, HUD, IA de inimigo ou morte/respawn.
 
 ## Observações
 

@@ -1,0 +1,65 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="Script" path="res://scripts/player/player.gd" id="1_player"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape_body"]
+radius = 0.35
+height = 1.7
+
+[sub_resource type="CapsuleMesh" id="CapsuleMesh_body"]
+radius = 0.35
+height = 1.7
+
+[sub_resource type="BoxMesh" id="BoxMesh_head"]
+size = Vector3(0.3, 0.3, 0.3)
+
+[sub_resource type="BoxMesh" id="BoxMesh_nose"]
+size = Vector3(0.12, 0.18, 0.22)
+
+[sub_resource type="StandardMaterial3D" id="Material_body"]
+albedo_color = Color(0.14, 0.16, 0.2, 1)
+roughness = 0.6
+metallic = 0.0
+
+[sub_resource type="StandardMaterial3D" id="Material_head"]
+albedo_color = Color(0.24, 0.2, 0.18, 1)
+roughness = 0.7
+
+[sub_resource type="StandardMaterial3D" id="Material_detail"]
+albedo_color = Color(0.35, 0.28, 0.18, 1)
+roughness = 0.5
+
+[node name="Player" type="CharacterBody3D"]
+collision_layer = 1
+collision_mask = 1
+script = ExtResource("1_player")
+
+[node name="Collision" type="CollisionShape3D" parent="."]
+position = Vector3(0, 0.85, 0)
+shape = SubResource("CapsuleShape_body")
+
+[node name="Model" type="Node3D" parent="."]
+
+[node name="Body" type="MeshInstance3D" parent="Model"]
+position = Vector3(0, 0.85, 0)
+mesh = SubResource("CapsuleMesh_body")
+material_override = SubResource("Material_body")
+
+[node name="Head" type="MeshInstance3D" parent="Model"]
+position = Vector3(0, 1.72, 0)
+mesh = SubResource("BoxMesh_head")
+material_override = SubResource("Material_head")
+
+[node name="Nose" type="MeshInstance3D" parent="Model"]
+position = Vector3(0, 1.25, -0.38)
+mesh = SubResource("BoxMesh_nose")
+material_override = SubResource("Material_detail")
+
+[node name="CameraPivot" type="Node3D" parent="."]
+position = Vector3(0, 1.5, 0)
+
+[node name="CameraPitch" type="Node3D" parent="CameraPivot"]
+
+[node name="Camera3D" type="Camera3D" parent="CameraPivot/CameraPitch"]
+position = Vector3(0, 0.4, 4.5)
+current = true
