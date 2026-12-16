@@ -1,0 +1,11 @@
+# Godot cache / importados
+.godot/
+*.tmp
+*.log
+/build/
+/export/
+
+# Sistema
+.DS_Store
+Thumbs.db
+desktop.ini
