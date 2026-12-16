@@ -59,7 +59,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4, 2, 0)
 mesh = SubResource("CylinderMesh_post")
 material_override = SubResource("Material_post")
 
-[node name="LampLight_A" type="PointLight3D" parent="."]
+[node name="LampLight_A" type="OmniLight3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4, 4.2, 0)
 light_color = Color(1.0, 0.72, 0.45, 1)
 light_energy = 5.0
@@ -72,7 +72,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 2, 6)
 mesh = SubResource("CylinderMesh_post")
 material_override = SubResource("Material_post")
 
-[node name="LampLight_B" type="PointLight3D" parent="."]
+[node name="LampLight_B" type="OmniLight3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 4.2, 6)
 light_color = Color(1.0, 0.68, 0.42, 1)
 light_energy = 3.5
