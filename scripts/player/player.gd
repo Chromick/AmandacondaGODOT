@@ -48,7 +48,7 @@ func _physics_process(delta: float) -> void:
 	if Input.is_action_just_pressed("jump") and is_on_floor():
 		velocity.y = jump_velocity
 
-	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_backward")
+	var input_dir := Input.get_vector("move_left", "move_right", "move_backward", "move_forward")
 	if Input.get_connected_joypads().has(0):
 		var stick := Vector2(
 			Input.get_joy_axis(0, JOY_AXIS_LEFT_X),
