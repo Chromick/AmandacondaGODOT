@@ -9,7 +9,6 @@ var camera_pivot: Node3D
 var camera_pitch: Node3D
 var model: Node3D
 var attack_hitbox: Area3D
-var attack_visual: MeshInstance3D
 
 var locked_target: Node3D
 var checkpoint_position := Vector3.ZERO
@@ -46,7 +45,6 @@ func _ready() -> void:
 	camera_pitch = $CameraPivot/CameraPitch
 	model = $Model
 	attack_hitbox = $Model/AttackHitbox
-	attack_visual = $Model/AttackVisual
 	balance = Balance.player()
 	max_health = float(balance.get("max_health", 100.0))
 	max_stamina = float(balance.get("max_stamina", 100.0))
@@ -180,7 +178,6 @@ func _physics_process(delta: float) -> void:
 		elif Input.is_action_just_pressed("dodge"):
 			_try_dodge(direction)
 
-	_update_attack_visual()
 	move_and_slide()
 
 func _update_stamina(delta: float, sprinting: bool) -> void:
@@ -247,18 +244,6 @@ func _end_state() -> void:
 	state_timer = 0.0
 	hit_applied = false
 	dodge_direction = Vector3.ZERO
-
-func _update_attack_visual() -> void:
-	if attack_visual == null:
-		return
-	if state == State.LIGHT or state == State.HEAVY:
-		var elapsed := (attack_prep + attack_active + attack_recovery) - state_timer
-		var t := clampf((elapsed - attack_prep) / maxf(attack_active, 0.01), 0.0, 1.0)
-		attack_visual.position.z = lerpf(-1.0, -1.45, t)
-		attack_visual.rotation.x = lerpf(-0.9, 0.9, t)
-	else:
-		attack_visual.position.z = -1.0
-		attack_visual.rotation.x = 0.0
 
 func _on_attack_hitbox_body(body: Node3D) -> void:
 	if hit_applied:

@@ -1,44 +1,14 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://scripts/player/player.gd" id="1_player"]
+[ext_resource type="PackedScene" path="res://assets/models/Player_hoodie_old.glb" id="2_player_model"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape_body"]
 radius = 0.35
 height = 1.7
 
-[sub_resource type="CapsuleMesh" id="CapsuleMesh_body"]
-radius = 0.35
-height = 1.7
-
-[sub_resource type="BoxMesh" id="BoxMesh_head"]
-size = Vector3(0.3, 0.3, 0.3)
-
-[sub_resource type="BoxMesh" id="BoxMesh_nose"]
-size = Vector3(0.12, 0.18, 0.22)
-
-[sub_resource type="StandardMaterial3D" id="Material_body"]
-albedo_color = Color(0.14, 0.16, 0.2, 1)
-roughness = 0.6
-metallic = 0.0
-
-[sub_resource type="StandardMaterial3D" id="Material_head"]
-albedo_color = Color(0.24, 0.2, 0.18, 1)
-roughness = 0.7
-
-[sub_resource type="StandardMaterial3D" id="Material_detail"]
-albedo_color = Color(0.35, 0.28, 0.18, 1)
-roughness = 0.5
-
 [sub_resource type="BoxShape3D" id="BoxShape_attack"]
 size = Vector3(1.2, 2.0, 1.2)
-
-[sub_resource type="BoxMesh" id="BoxMesh_weapon"]
-size = Vector3(0.08, 0.08, 1.0)
-
-[sub_resource type="StandardMaterial3D" id="Material_weapon"]
-albedo_color = Color(0.55, 0.58, 0.62, 1)
-metallic = 0.8
-roughness = 0.35
 
 [node name="Player" type="CharacterBody3D"]
 collision_layer = 1
@@ -51,20 +21,13 @@ shape = SubResource("CapsuleShape_body")
 
 [node name="Model" type="Node3D" parent="."]
 
-[node name="Body" type="MeshInstance3D" parent="Model"]
-position = Vector3(0, 0.85, 0)
-mesh = SubResource("CapsuleMesh_body")
-material_override = SubResource("Material_body")
+[node name="Visual" type="Node3D" parent="Model"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+rotation = Vector3(0, 3.141592653589793, 0)
+scale = Vector3(1.7568, 1.7568, 1.7568)
 
-[node name="Head" type="MeshInstance3D" parent="Model"]
-position = Vector3(0, 1.72, 0)
-mesh = SubResource("BoxMesh_head")
-material_override = SubResource("Material_head")
-
-[node name="Nose" type="MeshInstance3D" parent="Model"]
-position = Vector3(0, 1.25, -0.38)
-mesh = SubResource("BoxMesh_nose")
-material_override = SubResource("Material_detail")
+[node name="Player_hoodie_old" type="Node3D" parent="Model/Visual"]
+instance = ExtResource("2_player_model")
 
 [node name="AttackHitbox" type="Area3D" parent="Model"]
 position = Vector3(0, 1.0, -1.4)
@@ -74,11 +37,6 @@ monitoring = false
 
 [node name="AttackShape" type="CollisionShape3D" parent="Model/AttackHitbox"]
 shape = SubResource("BoxShape_attack")
-
-[node name="AttackVisual" type="MeshInstance3D" parent="Model"]
-position = Vector3(0, 1.2, -1.0)
-mesh = SubResource("BoxMesh_weapon")
-material_override = SubResource("Material_weapon")
 
 [node name="CameraPivot" type="Node3D" parent="."]
 position = Vector3(0, 1.5, 0)

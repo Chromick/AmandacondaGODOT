@@ -1,12 +1,14 @@
 extends Node
 
 func _ready() -> void:
+	if not OS.get_cmdline_user_args().has("--visual-test"):
+		return
 	await get_tree().process_frame
 	var main := get_tree().current_scene
 	var player = main.get_node("Player")
 	var enemy = main.get_node("TestTarget")
 	enemy.reset_combat()
-	player.global_position = Vector3(2.6, 0, 0.8)
+	player.global_position = Vector3(0, 0, 0)
 	player.velocity = Vector3.ZERO
 	player.health = player.max_health
 	player.stamina = player.max_stamina
