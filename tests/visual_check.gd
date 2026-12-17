@@ -1,0 +1,29 @@
+extends Node
+
+func _ready() -> void:
+	await get_tree().process_frame
+	var main := get_tree().current_scene
+	var player = main.get_node("Player")
+	var enemy = main.get_node("TestTarget")
+	enemy.reset_combat()
+	player.global_position = Vector3(2.6, 0, 0.8)
+	player.velocity = Vector3.ZERO
+	player.health = player.max_health
+	player.stamina = player.max_stamina
+	player.is_invulnerable = true
+	player.invuln_timer = 1000.0
+	if player.locked_target != enemy:
+		player._toggle_lock()
+	await get_tree().create_timer(1.0).timeout
+	player._try_attack("heavy")
+	enemy.state = 1
+	enemy.state_timer = 1.2
+	enemy.telegraph_mesh.visible = true
+	enemy.telegraph_light.light_energy = 4.0
+	await get_tree().create_timer(0.75).timeout
+	var cam = player.get_node("CameraPivot/CameraPitch/Camera3D")
+	print("CAM_POS=", cam.global_position, " FWD=", -cam.global_transform.basis.z)
+	print("ENEMY_SCREEN=", cam.unproject_position(enemy.global_position))
+	print("PLAYER_SCREEN=", cam.unproject_position(player.global_position))
+	print("VISUAL_READY player=%s enemy=%s locked=%s enemy_state=%d player_state=%d" % [player.global_position, enemy.global_position, player.locked_target == enemy, enemy.state, player.state])
+	get_tree().quit(0)

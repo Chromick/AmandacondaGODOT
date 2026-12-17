@@ -4,6 +4,7 @@
 *.log
 /build/
 /export/
+*.avi
 
 # Sistema
 .DS_Store

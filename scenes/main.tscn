@@ -3,16 +3,19 @@
 [ext_resource type="Script" path="res://scripts/core/main.gd" id="1_main"]
 [ext_resource type="PackedScene" path="res://scenes/player/player.tscn" id="2_player"]
 [ext_resource type="PackedScene" path="res://scenes/enemies/test_target.tscn" id="3_test_target"]
+[ext_resource type="PackedScene" path="res://scenes/core/checkpoint.tscn" id="4_checkpoint"]
+[ext_resource type="PackedScene" path="res://scenes/ui/hud.tscn" id="5_hud"]
+[ext_resource type="PackedScene" path="res://tests/combat_check.tscn" id="6_combat_check"]
 
 [sub_resource type="Environment" id="Environment_env"]
 background_mode = 3
 background_color = Color(0.02, 0.027, 0.04, 1)
 fog_enabled = true
-fog_light_color = Color(0.055, 0.075, 0.105, 1)
-fog_density = 0.035
+fog_light_color = Color(0.075, 0.105, 0.15, 1)
+fog_density = 0.02
 ambient_light_source = 1
-ambient_light_color = Color(0.045, 0.06, 0.085, 1)
-ambient_light_energy = 0.35
+ambient_light_color = Color(0.075, 0.1, 0.145, 1)
+ambient_light_energy = 0.8
 tonemapper = 4
 adjustment_saturation = 0.85
 adjustment_contrast = 1.08
@@ -51,7 +54,7 @@ environment = SubResource("Environment_env")
 [node name="Moon" type="DirectionalLight3D" parent="."]
 rotation_degrees = Vector3(-35, -30, 0)
 light_color = Color(0.45, 0.55, 0.72, 1)
-light_energy = 0.4
+light_energy = 0.45
 shadow_enabled = true
 shadow_blur = 0.4
 shadow_max_distance = 60.0
@@ -98,3 +101,10 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
 
 [node name="TestTarget" parent="." instance=ExtResource("3_test_target")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, 2)
+
+[node name="Checkpoint" parent="." instance=ExtResource("4_checkpoint")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+
+[node name="Hud" parent="." instance=ExtResource("5_hud")]
+
+[node name="CombatCheck" parent="." instance=ExtResource("6_combat_check")]

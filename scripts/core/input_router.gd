@@ -6,13 +6,11 @@ func _ready() -> void:
 	_ensure("move_left", [KEY_A])
 	_ensure("move_right", [KEY_D])
 	_ensure("sprint", [KEY_SHIFT])
-	_ensure("jump", [KEY_SPACE], [JOY_BUTTON_A])
-	_ensure("lock_on", [KEY_TAB], [4])
-	_ensure("attack_light", [], [], [MOUSE_BUTTON_LEFT])
-	_ensure("attack_heavy", [], [], [MOUSE_BUTTON_RIGHT])
-	_ensure("dodge", [KEY_C], [JOY_BUTTON_B])
-	_ensure("interact", [KEY_F], [JOY_BUTTON_X])
-	_ensure("heal", [KEY_Q], [JOY_BUTTON_DPAD_DOWN])
+	_ensure("sprint", [KEY_SHIFT])
+	_ensure("lock_on", [KEY_TAB], [4], [MOUSE_BUTTON_MIDDLE])
+	_ensure("attack_light", [KEY_J], [], [MOUSE_BUTTON_LEFT])
+	_ensure("attack_heavy", [KEY_L], [], [MOUSE_BUTTON_RIGHT])
+	_ensure("dodge", [KEY_SPACE, KEY_K])
 
 func _ensure(action: String, keys: Array = [], buttons: Array = [], mouse: Array = []) -> void:
 	if not InputMap.has_action(action):
