@@ -1,5 +1,7 @@
 extends CharacterBody3D
 
+const AnimSetup := preload("res://scripts/anim/anim_setup.gd")
+
 enum State { IDLE, LIGHT, HEAVY, DODGE, DEAD }
 
 @export var mouse_sensitivity := 0.0025
@@ -9,6 +11,9 @@ var camera_pivot: Node3D
 var camera_pitch: Node3D
 var model: Node3D
 var attack_hitbox: Area3D
+var anim_tree: AnimationTree
+var anim_player: AnimationPlayer
+var anim_playback: AnimationNodeStateMachinePlayback
 
 var locked_target: Node3D
 var checkpoint_position := Vector3.ZERO
@@ -45,6 +50,9 @@ func _ready() -> void:
 	camera_pitch = $CameraPivot/CameraPitch
 	model = $Model
 	attack_hitbox = $Model/AttackHitbox
+	await get_tree().process_frame
+	_spawn_model("PlayerModel", "res://assets/models/Player_hoodie_old.glb", 1.7568)
+	_animations()
 	balance = Balance.player()
 	max_health = float(balance.get("max_health", 100.0))
 	max_stamina = float(balance.get("max_stamina", 100.0))
@@ -59,6 +67,44 @@ func _ready() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	add_to_group("player")
 	attack_hitbox.body_entered.connect(_on_attack_hitbox_body)
+
+func _spawn_model(node_name: String, glb_path: String, scale_value: float) -> Node3D:
+	var packed: PackedScene = load(glb_path)
+	if packed == null:
+		push_error("PLAYER: failed to load " + glb_path)
+		return null
+	var root: Node3D = packed.instantiate()
+	root.name = node_name
+	root.rotation.y = PI
+	root.scale = Vector3.ONE * scale_value
+	$Model/Visual.add_child(root)
+	var anim_player := AnimationPlayer.new()
+	anim_player.name = "AnimationPlayer"
+	anim_player.root_node = NodePath("..")
+	root.add_child(anim_player)
+	var anim_tree := AnimationTree.new()
+	anim_tree.name = "AnimationTree"
+	anim_tree.anim_player = NodePath("AnimationPlayer")
+	anim_tree.root_node = NodePath("..")
+	anim_tree.active = true
+	root.add_child(anim_tree)
+	return root
+
+func _animations() -> void:
+	var model_root: Node3D = $Model/Visual/PlayerModel
+	var skeleton := AnimSetup.find_skeleton(model_root)
+	var mesh := AnimSetup.find_skinned_mesh(model_root)
+	print("PLAYER_ANIM model=", model_root, " skel=", skeleton, " bones=", skeleton.get_bone_count() if skeleton else -1, " mesh=", mesh, " skin=", mesh.get("skin") if mesh else null, " children=", model_root.get_children().map(func(n: Node) -> String: return String(n.name)), " visual_children=", model_root.get_parent().get_children().map(func(n: Node) -> String: return String(n.name)))
+	if skeleton == null:
+		push_error("PLAYER_ANIM: Skeleton3D not found under " + str(model_root.get_path()))
+		return
+	anim_player = model_root.get_node("AnimationPlayer") as AnimationPlayer
+	anim_tree = model_root.get_node("AnimationTree") as AnimationTree
+	anim_playback = AnimSetup.build(skeleton, anim_player, anim_tree, "Player")
+	AnimSetup.bind_finished(anim_player, anim_tree, anim_playback)
+
+func reset_animation() -> void:
+	AnimSetup.reset_animation(anim_tree, anim_playback)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -209,6 +255,7 @@ func _try_attack(kind: String) -> void:
 	attack_damage = float(data.get("damage", 0.0))
 	hit_applied = false
 	attack_hitbox.monitoring = false
+	AnimSetup.start_action(anim_tree, kind)
 
 func _try_dodge(direction: Vector3) -> void:
 	if state != State.IDLE:
@@ -232,6 +279,7 @@ func _try_dodge(direction: Vector3) -> void:
 	is_invulnerable = false
 	invuln_timer = 0.0
 	attack_hitbox.monitoring = false
+	AnimSetup.start_action(anim_tree, "dodge")
 
 func _end_state() -> void:
 	if state == State.LIGHT or state == State.HEAVY:
@@ -259,6 +307,8 @@ func take_damage(amount: float) -> void:
 	if health <= 0.0:
 		health = 0.0
 		_die()
+	else:
+		AnimSetup.start_action(anim_tree, "hit")
 
 func _die() -> void:
 	if dead:
@@ -266,10 +316,12 @@ func _die() -> void:
 	dead = true
 	health = 0.0
 	state = State.DEAD
+	AnimSetup.start_action(anim_tree, "death")
 	velocity = Vector3.ZERO
 	attack_hitbox.monitoring = false
 	set_physics_process(false)
-	await get_tree().create_timer(2.0).timeout
+	await get_tree().create_timer(3.2).timeout
+	reset_animation()
 	global_position = checkpoint_position
 	health = max_health
 	stamina = max_stamina

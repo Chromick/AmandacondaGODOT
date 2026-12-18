@@ -1,7 +1,6 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://scripts/enemies/test_target.gd" id="1_target"]
-[ext_resource type="PackedScene" path="res://assets/models/Chatana.glb" id="2_chatana_model"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape_target"]
 radius = 0.5
@@ -36,11 +35,6 @@ shape = SubResource("CapsuleShape_target")
 
 [node name="Visual" type="Node3D" parent="Model"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
-rotation = Vector3(0, 3.141592653589793, 0)
-scale = Vector3(1.75, 1.75, 1.75)
-
-[node name="Chatana" type="Node3D" parent="Model/Visual"]
-instance = ExtResource("2_chatana_model")
 
 [node name="TelegraphLight" type="OmniLight3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 0)

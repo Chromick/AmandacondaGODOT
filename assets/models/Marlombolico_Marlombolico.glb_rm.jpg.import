@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://8s7tv21jw4yy"
-path="res://.godot/imported/Marlombolico_Marlombolico.glb_rm.jpg-6028b1e537f539c0f82f7b561555e900.ctex"
+path.s3tc="res://.godot/imported/Marlombolico_Marlombolico.glb_rm.jpg-6028b1e537f539c0f82f7b561555e900.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "2736d44cf2b84ed34d98b93af05a8ce9"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/Marlombolico_Marlombolico.glb_rm.jpg"
-dest_files=["res://.godot/imported/Marlombolico_Marlombolico.glb_rm.jpg-6028b1e537f539c0f82f7b561555e900.ctex"]
+dest_files=["res://.godot/imported/Marlombolico_Marlombolico.glb_rm.jpg-6028b1e537f539c0f82f7b561555e900.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -40,4 +41,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

@@ -148,7 +148,7 @@ func _test_death() -> void:
 	player.take_damage(12.0)
 	player.take_damage(12.0)
 	_check("Player death triggers", player.dead, "dead=%s health=%.1f" % [str(player.dead), player.health])
-	await get_tree().create_timer(2.5).timeout
+	await get_tree().create_timer(3.6).timeout
 	_check("Player respawns at checkpoint", not player.dead and is_equal_approx(player.health, player.max_health), "health=%.1f pos=%s" % [player.health, player.global_position])
 	_check("Enemy resets after player death", not enemy.dead and is_equal_approx(enemy.health, enemy.max_health), "enemy health=%.1f dead=%s" % [enemy.health, str(enemy.dead)])
 	_check("Player respawns at origin", player.global_position.length() < 1.0, "pos=%s" % player.global_position)

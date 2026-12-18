@@ -18,14 +18,12 @@ func _ready() -> void:
 		player._toggle_lock()
 	await get_tree().create_timer(1.0).timeout
 	player._try_attack("heavy")
-	enemy.state = 1
-	enemy.state_timer = 1.2
-	enemy.telegraph_mesh.visible = true
-	enemy.telegraph_light.light_energy = 4.0
-	await get_tree().create_timer(0.75).timeout
+	await get_tree().create_timer(0.6).timeout
+	enemy.take_damage(12.0)
+	await get_tree().create_timer(0.5).timeout
 	var cam = player.get_node("CameraPivot/CameraPitch/Camera3D")
 	print("CAM_POS=", cam.global_position, " FWD=", -cam.global_transform.basis.z)
 	print("ENEMY_SCREEN=", cam.unproject_position(enemy.global_position))
 	print("PLAYER_SCREEN=", cam.unproject_position(player.global_position))
-	print("VISUAL_READY player=%s enemy=%s locked=%s enemy_state=%d player_state=%d" % [player.global_position, enemy.global_position, player.locked_target == enemy, enemy.state, player.state])
+	print("VISUAL_READY player=%s enemy=%s locked=%s enemy_state=%d player_state=%d enemy_anim=%s player_anim=%s" % [player.global_position, enemy.global_position, player.locked_target == enemy, enemy.state, player.state, enemy.anim_playback.get_current_node(), player.anim_playback.get_current_node()])
 	get_tree().quit(0)

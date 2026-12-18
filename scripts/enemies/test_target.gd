@@ -1,5 +1,7 @@
 extends CharacterBody3D
 
+const AnimSetup := preload("res://scripts/anim/anim_setup.gd")
+
 enum State { CHASE, TELEGRAPH, ATTACK, RECOVERY, DEAD }
 
 var max_health: float
@@ -15,12 +17,16 @@ var player: Node3D
 var telegraph_light: OmniLight3D
 var telegraph_mesh: MeshInstance3D
 var attack_hitbox: Area3D
+var anim_tree: AnimationTree
+var anim_player: AnimationPlayer
+var anim_playback: AnimationNodeStateMachinePlayback
 
 var balance: Dictionary = {}
 var gravity := 18.0
 var death_tween: Tween
 
 func _ready() -> void:
+	await get_tree().process_frame
 	add_to_group("enemy")
 	balance = Balance.enemy()
 	max_health = float(balance.get("max_health", 120.0))
@@ -30,7 +36,45 @@ func _ready() -> void:
 	telegraph_mesh = $TelegraphMesh
 	attack_hitbox = $AttackHitbox
 	attack_hitbox.body_entered.connect(_on_attack_body)
+	_spawn_model("ChatanaModel", "res://assets/models/Chatana.glb", 1.75)
+	_animations()
 	_reset_visuals()
+
+func _spawn_model(node_name: String, glb_path: String, scale_value: float) -> Node3D:
+	var packed: PackedScene = load(glb_path)
+	if packed == null:
+		push_error("CHATANA: failed to load " + glb_path)
+		return null
+	var root: Node3D = packed.instantiate()
+	root.name = node_name
+	root.rotation.y = PI
+	root.scale = Vector3.ONE * scale_value
+	$Model/Visual.add_child(root)
+	var anim_player := AnimationPlayer.new()
+	anim_player.name = "AnimationPlayer"
+	anim_player.root_node = NodePath("..")
+	root.add_child(anim_player)
+	var anim_tree := AnimationTree.new()
+	anim_tree.name = "AnimationTree"
+	anim_tree.anim_player = NodePath("AnimationPlayer")
+	anim_tree.root_node = NodePath("..")
+	anim_tree.active = true
+	root.add_child(anim_tree)
+	return root
+
+func _animations() -> void:
+	var model_root: Node3D = $Model/Visual/ChatanaModel
+	var skeleton := AnimSetup.find_skeleton(model_root)
+	var mesh := AnimSetup.find_skinned_mesh(model_root)
+	print("CHATANA_ANIM model=", model_root, " skel=", skeleton, " bones=", skeleton.get_bone_count() if skeleton else -1, " mesh=", mesh, " skin=", mesh.get("skin") if mesh else null, " children=", model_root.get_children().map(func(n: Node) -> String: return String(n.name)))
+	if skeleton == null:
+		push_error("CHATANA_ANIM: Skeleton3D not found under " + str(model_root.get_path()))
+		return
+	anim_player = model_root.get_node("AnimationPlayer") as AnimationPlayer
+	anim_tree = model_root.get_node("AnimationTree") as AnimationTree
+	anim_playback = AnimSetup.build(skeleton, anim_player, anim_tree, "Chatana")
+	AnimSetup.bind_finished(anim_player, anim_tree, anim_playback)
+	AnimSetup.set_blend(anim_tree, 0.8)
 
 func _physics_process(delta: float) -> void:
 	if dead:
@@ -96,27 +140,37 @@ func _face_to(flat: Vector2, delta: float) -> void:
 func _set_state(new_state: State) -> void:
 	state = new_state
 	match new_state:
+		State.CHASE:
+			AnimSetup.set_blend(anim_tree, 0.8)
 		State.TELEGRAPH:
 			state_timer = float(balance.get("telegraph", 0.8))
 			attack_hitbox.monitoring = false
 			telegraph_mesh.visible = true
 			telegraph_light.light_energy = 2.0
+			AnimSetup.start_action(anim_tree, "light")
+			AnimSetup.set_blend(anim_tree, 0.0)
 		State.ATTACK:
 			state_timer = float(balance.get("active", 0.25))
 			hit_applied = false
 			attack_hitbox.monitoring = true
 			telegraph_mesh.visible = false
 			telegraph_light.light_energy = 0.0
+			AnimSetup.start_action(anim_tree, "light")
+			AnimSetup.set_blend(anim_tree, 0.0)
 		State.RECOVERY:
 			state_timer = float(balance.get("recovery", 0.8)) + float(balance.get("cooldown", 0.6))
 			attack_hitbox.monitoring = false
 			telegraph_mesh.visible = false
 			telegraph_light.light_energy = 0.0
+			AnimSetup.set_blend(anim_tree, 0.0)
+		State.DEAD:
+			AnimSetup.start_action(anim_tree, "death")
 		_:
 			state_timer = 0.0
 			attack_hitbox.monitoring = false
 			telegraph_mesh.visible = false
 			telegraph_light.light_energy = 0.0
+			AnimSetup.set_blend(anim_tree, 0.8)
 
 func _try_hit_player() -> void:
 	if hit_applied:
@@ -141,10 +195,14 @@ func take_damage(amount: float) -> void:
 	if health <= 0.0:
 		health = 0.0
 		_die()
+	else:
+		AnimSetup.start_action(anim_tree, "hit")
 
 func _die() -> void:
 	dead = true
+	health = 0.0
 	state = State.DEAD
+	AnimSetup.start_action(anim_tree, "death")
 	state_timer = 0.0
 	velocity = Vector3.ZERO
 	attack_hitbox.monitoring = false
@@ -159,6 +217,8 @@ func reset_combat() -> void:
 	health = max_health
 	state = State.CHASE
 	state_timer = 0.0
+	AnimSetup.reset_animation(anim_tree, anim_playback)
+	AnimSetup.set_blend(anim_tree, 0.8)
 	hit_applied = false
 	velocity = Vector3.ZERO
 	attack_hitbox.monitoring = false

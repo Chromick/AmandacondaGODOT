@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://8jb1rtmvkiaj"
-path="res://.godot/imported/Net_Net.glb_rm.jpg-e3a10330aa680e5a7a8e0493cd315e2c.ctex"
+path.s3tc="res://.godot/imported/Net_Net.glb_rm.jpg-e3a10330aa680e5a7a8e0493cd315e2c.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "817d842195afcf5c2afd649b0152edd0"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/Net_Net.glb_rm.jpg"
-dest_files=["res://.godot/imported/Net_Net.glb_rm.jpg-e3a10330aa680e5a7a8e0493cd315e2c.ctex"]
+dest_files=["res://.godot/imported/Net_Net.glb_rm.jpg-e3a10330aa680e5a7a8e0493cd315e2c.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -40,4 +41,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

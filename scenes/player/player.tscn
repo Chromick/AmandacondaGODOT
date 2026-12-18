@@ -1,7 +1,6 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://scripts/player/player.gd" id="1_player"]
-[ext_resource type="PackedScene" path="res://assets/models/Player_hoodie_old.glb" id="2_player_model"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape_body"]
 radius = 0.35
@@ -23,11 +22,6 @@ shape = SubResource("CapsuleShape_body")
 
 [node name="Visual" type="Node3D" parent="Model"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
-rotation = Vector3(0, 3.141592653589793, 0)
-scale = Vector3(1.7568, 1.7568, 1.7568)
-
-[node name="Player_hoodie_old" type="Node3D" parent="Model/Visual"]
-instance = ExtResource("2_player_model")
 
 [node name="AttackHitbox" type="Area3D" parent="Model"]
 position = Vector3(0, 1.0, -1.4)
