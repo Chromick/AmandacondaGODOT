@@ -49,6 +49,38 @@ func _ready() -> void:
 	await get_tree().create_timer(0.9).timeout
 	check("Player hit -> locomotion", current_of(player) == "locomotion", current_of(player))
 
+	# Etapa 2: jump -> air state, procedural lean/squash, landing -> locomotion.
+	player.global_position = Vector3.ZERO
+	player.velocity = Vector3.ZERO
+	player.is_invulnerable = true
+	player.invuln_timer = 1000.0
+	Input.action_press("jump")
+	await get_tree().create_timer(0.2).timeout
+	check("Player jump -> air animation", current_of(player) == "air", current_of(player))
+	await get_tree().create_timer(0.25).timeout
+	check("Player airborne pose leans/scales", not player.is_on_floor() and (absf(player.pose.rotation.x) > 0.02 or absf(player.pose.scale.y - 1.0) > 0.001), "rot=%.2f scale_y=%.3f" % [player.pose.rotation.x, player.pose.scale.y])
+	Input.action_release("jump")
+	var landed := false
+	for i in range(60):
+		await get_tree().create_timer(0.05).timeout
+		if player.is_on_floor() and player.state == player.State.IDLE:
+			landed = true
+			break
+	check("Player jump lands", landed, "state=%d" % player.state)
+	if landed:
+		await get_tree().create_timer(0.05).timeout
+		check("Player landing squash", player.squash_timer > 0.0 or player.pose.scale.y < 0.99, "squash_timer=%.2f scale_y=%.3f" % [player.squash_timer, player.pose.scale.y])
+		await get_tree().create_timer(0.45).timeout
+		check("Player land -> locomotion animation", current_of(player) == "locomotion", current_of(player))
+		check("Player squash recovers", absf(player.pose.scale.y - 1.0) < 0.05, "scale_y=%.3f" % player.pose.scale.y)
+
+	# Roll/dodge must use the existing roll_dodge clip.
+	player._try_dodge(Vector3.FORWARD)
+	await get_tree().create_timer(0.3).timeout
+	check("Player roll/dodge animation", current_of(player) == "dodge", current_of(player))
+	await get_tree().create_timer(2.8).timeout
+	check("Player roll/dodge -> locomotion", current_of(player) == "locomotion", current_of(player))
+
 	enemy.reset_combat()
 	enemy.take_damage(12.0)
 	await get_tree().create_timer(0.3).timeout

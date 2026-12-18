@@ -22,6 +22,7 @@ const STATE_CLIPS := {
 	"hit": "hit_reaction",
 	"death": "death",
 }
+const AIR_STATE := "air"
 const CONDITIONS := {
 	"light": "to_light",
 	"heavy": "to_heavy",
@@ -92,8 +93,26 @@ static func build(target_skeleton: Skeleton3D, anim_player: AnimationPlayer, ani
 	print("ANIM_BAKE ok chars=%s bones=%d clips=%d" % [label, target_skeleton.get_bone_count(), CLIPS.size()])
 	return playback
 
-static func bind_finished(anim_player: AnimationPlayer, anim_tree: AnimationTree, playback: AnimationNodeStateMachinePlayback) -> void:
-	anim_tree.animation_finished.connect(_on_anim_finished.bind(anim_tree, playback))
+static func bind_finished(anim_player: AnimationPlayer, anim_tree: AnimationTree, playback: AnimationNodeStateMachinePlayback, airborne_provider: Callable = Callable()) -> void:
+	anim_tree.animation_finished.connect(_on_anim_finished.bind(anim_tree, playback, airborne_provider))
+
+static func enter_air(anim_tree: AnimationTree) -> void:
+	if anim_tree == null:
+		return
+	set_condition(anim_tree, "to_air", true)
+	set_condition(anim_tree, "to_locomotion", false)
+	for action in ACTION_STATES:
+		set_condition(anim_tree, CONDITIONS[action], false)
+	set_condition(anim_tree, "to_death", false)
+
+static func enter_locomotion(anim_tree: AnimationTree) -> void:
+	if anim_tree == null:
+		return
+	set_condition(anim_tree, "to_locomotion", true)
+	set_condition(anim_tree, "to_air", false)
+	for action in ACTION_STATES:
+		set_condition(anim_tree, CONDITIONS[action], false)
+	set_condition(anim_tree, "to_death", false)
 
 static func start_action(anim_tree: AnimationTree, action: String) -> void:
 	var playback = anim_tree.get("parameters/playback")
@@ -101,6 +120,7 @@ static func start_action(anim_tree: AnimationTree, action: String) -> void:
 		return
 	print("ANIM_START action=", action, " current=", playback.get_current_node())
 	set_condition(anim_tree, "to_locomotion", false)
+	set_condition(anim_tree, "to_air", false)
 	for other in ACTION_STATES:
 		if other != action:
 			set_condition(anim_tree, CONDITIONS[other], false)
@@ -148,12 +168,20 @@ static func current_state(playback: AnimationNodeStateMachinePlayback) -> String
 		return &"Start"
 	return playback.get_current_node()
 
-static func _on_anim_finished(anim_name: StringName, anim_tree: AnimationTree, playback: AnimationNodeStateMachinePlayback) -> void:
+static func _on_anim_finished(anim_name: StringName, anim_tree: AnimationTree, playback: AnimationNodeStateMachinePlayback, airborne_provider: Callable = Callable()) -> void:
 	if playback == null:
 		return
 	print("ANIM_FINISHED anim=", anim_name, " current=", playback.get_current_node())
 	if playback.get_current_node() in ACTION_STATES:
-		set_condition(anim_tree, "to_locomotion", true)
+		var airborne := false
+		if airborne_provider.is_valid():
+			airborne = bool(airborne_provider.call())
+		if airborne:
+			set_condition(anim_tree, "to_air", true)
+			set_condition(anim_tree, "to_locomotion", false)
+		else:
+			set_condition(anim_tree, "to_locomotion", true)
+			set_condition(anim_tree, "to_air", false)
 		for other in ACTION_STATES:
 			set_condition(anim_tree, CONDITIONS[other], false)
 
@@ -199,6 +227,35 @@ static func _retarget(source: Animation, source_bm: BoneMap, target_bm: BoneMap,
 
 static func _build_state_machine() -> AnimationNodeStateMachine:
 	var state_machine := AnimationNodeStateMachine.new()
+	state_machine.add_node(LOCOMOTION, _build_locomotion_blend())
+	state_machine.add_node(AIR_STATE, _build_locomotion_blend())
+	for action in ACTION_STATES:
+		var node := AnimationNodeAnimation.new()
+		node.animation = StringName(STATE_CLIPS[action])
+		state_machine.add_node(action, node)
+	var death := AnimationNodeAnimation.new()
+	death.animation = &"death"
+	state_machine.add_node(DEATH_STATE, death)
+	for action in ACTION_STATES:
+		_add_transition(state_machine, LOCOMOTION, action, CONDITIONS[action], 0.12)
+		_add_transition(state_machine, action, LOCOMOTION, "to_locomotion", 0.20)
+		_add_transition(state_machine, action, AIR_STATE, "to_air", 0.15)
+		for other in ACTION_STATES:
+			if other != action:
+				_add_transition(state_machine, action, other, CONDITIONS[other])
+		_add_transition(state_machine, action, DEATH_STATE, CONDITIONS[DEATH_STATE], 0.25)
+	_add_transition(state_machine, LOCOMOTION, AIR_STATE, "to_air", 0.10)
+	_add_transition(state_machine, AIR_STATE, LOCOMOTION, "to_locomotion", 0.12)
+	for action in ACTION_STATES:
+		_add_transition(state_machine, AIR_STATE, action, CONDITIONS[action], 0.12)
+	_add_transition(state_machine, AIR_STATE, DEATH_STATE, CONDITIONS[DEATH_STATE], 0.25)
+	_add_transition(state_machine, LOCOMOTION, DEATH_STATE, CONDITIONS[DEATH_STATE], 0.25)
+	print("SM transitions=", state_machine.get_transition_count())
+	for i in state_machine.get_transition_count():
+		print("SM ", i, " from=", state_machine.get_transition_from(i), " to=", state_machine.get_transition_to(i), " cond=", state_machine.get_transition(i).advance_condition, " xfade=", state_machine.get_transition(i).xfade_time)
+	return state_machine
+
+static func _build_locomotion_blend() -> AnimationNodeBlendSpace1D:
 	var blend := AnimationNodeBlendSpace1D.new()
 	var idle := AnimationNodeAnimation.new()
 	idle.animation = &"idle"
@@ -209,32 +266,13 @@ static func _build_state_machine() -> AnimationNodeStateMachine:
 	blend.add_blend_point(idle, 0.0, 0, &"idle")
 	blend.add_blend_point(walk, 1.0, 0, &"walk")
 	blend.add_blend_point(run, 2.0, 0, &"run")
-	state_machine.add_node(LOCOMOTION, blend)
-	for action in ACTION_STATES:
-		var node := AnimationNodeAnimation.new()
-		node.animation = StringName(STATE_CLIPS[action])
-		state_machine.add_node(action, node)
-	var death := AnimationNodeAnimation.new()
-	death.animation = &"death"
-	state_machine.add_node(DEATH_STATE, death)
-	for action in ACTION_STATES:
-		_add_transition(state_machine, LOCOMOTION, action, CONDITIONS[action])
-		_add_transition(state_machine, action, LOCOMOTION, "to_locomotion")
-		for other in ACTION_STATES:
-			if other != action:
-				_add_transition(state_machine, action, other, CONDITIONS[other])
-		_add_transition(state_machine, action, DEATH_STATE, CONDITIONS[DEATH_STATE])
-	_add_transition(state_machine, LOCOMOTION, DEATH_STATE, CONDITIONS[DEATH_STATE])
-	print("SM transitions=", state_machine.get_transition_count())
-	for i in state_machine.get_transition_count():
-		print("SM ", i, " from=", state_machine.get_transition_from(i), " to=", state_machine.get_transition_to(i), " cond=", state_machine.get_transition(i).advance_condition)
-	return state_machine
+	return blend
 
-static func _add_transition(state_machine: AnimationNodeStateMachine, from: StringName, to: StringName, condition: String) -> void:
+static func _add_transition(state_machine: AnimationNodeStateMachine, from: StringName, to: StringName, condition: String, xfade := 0.15) -> void:
 	if state_machine.has_transition(from, to):
 		return
 	var transition := AnimationNodeStateMachineTransition.new()
 	transition.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO
 	transition.advance_condition = StringName(condition)
-	transition.xfade_time = 0.15
+	transition.xfade_time = xfade
 	state_machine.add_transition(from, to, transition)

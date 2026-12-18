@@ -2,7 +2,7 @@ extends CharacterBody3D
 
 const AnimSetup := preload("res://scripts/anim/anim_setup.gd")
 
-enum State { IDLE, LIGHT, HEAVY, DODGE, DEAD }
+enum State { IDLE, LIGHT, HEAVY, DODGE, AIR, DEAD }
 
 @export var mouse_sensitivity := 0.0025
 @export var camera_distance: float = 4.5
@@ -56,11 +56,18 @@ var jump_buffer_time: float = 0.12
 var coyote_timer: float = 0.0
 var jump_buffer_timer: float = 0.0
 var locomotion_blend: float = 0.0
+var pose: Node3D
+var squash_timer: float = 0.0
 
 func _ready() -> void:
 	camera_pivot = $CameraPivot
 	camera_pitch = $CameraPivot/CameraPitch
 	model = $Model
+	# Pose node: procedural lean/squash applied to the visual only, never to the capsule.
+	pose = Node3D.new()
+	pose.name = "Pose"
+	$Model.add_child(pose)
+	$Model/Visual.reparent(pose)
 	attack_hitbox = $Model/AttackHitbox
 	await get_tree().process_frame
 	_spawn_model("PlayerModel", "res://assets/models/Player_hoodie_old.glb", 1.7568)
@@ -96,7 +103,7 @@ func _spawn_model(node_name: String, glb_path: String, scale_value: float) -> No
 	root.name = node_name
 	root.rotation.y = PI
 	root.scale = Vector3.ONE * scale_value
-	$Model/Visual.add_child(root)
+	$Model/Pose/Visual.add_child(root)
 	var anim_player := AnimationPlayer.new()
 	anim_player.name = "AnimationPlayer"
 	anim_player.root_node = NodePath("..")
@@ -110,7 +117,7 @@ func _spawn_model(node_name: String, glb_path: String, scale_value: float) -> No
 	return root
 
 func _animations() -> void:
-	var model_root: Node3D = $Model/Visual/PlayerModel
+	var model_root: Node3D = $Model/Pose/Visual/PlayerModel
 	var skeleton := AnimSetup.find_skeleton(model_root)
 	var mesh := AnimSetup.find_skinned_mesh(model_root)
 	print("PLAYER_ANIM model=", model_root, " skel=", skeleton, " bones=", skeleton.get_bone_count() if skeleton else -1, " mesh=", mesh, " skin=", mesh.get("skin") if mesh else null, " children=", model_root.get_children().map(func(n: Node) -> String: return String(n.name)), " visual_children=", model_root.get_parent().get_children().map(func(n: Node) -> String: return String(n.name)))
@@ -120,10 +127,14 @@ func _animations() -> void:
 	anim_player = model_root.get_node("AnimationPlayer") as AnimationPlayer
 	anim_tree = model_root.get_node("AnimationTree") as AnimationTree
 	anim_playback = AnimSetup.build(skeleton, anim_player, anim_tree, "Player")
-	AnimSetup.bind_finished(anim_player, anim_tree, anim_playback)
+	AnimSetup.bind_finished(anim_player, anim_tree, anim_playback, func() -> bool: return not is_on_floor() and (state == State.IDLE or state == State.AIR))
 
 func reset_animation() -> void:
 	AnimSetup.reset_animation(anim_tree, anim_playback)
+	squash_timer = 0.0
+	if pose != null:
+		pose.scale = Vector3.ONE
+		pose.rotation.x = 0.0
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -155,7 +166,9 @@ func _physics_process(delta: float) -> void:
 		move_and_slide()
 		return
 
-	if state != State.IDLE:
+	var was_airborne := not is_on_floor()
+
+	if state != State.IDLE and state != State.AIR:
 		state_timer -= delta
 		if state_timer <= 0.0:
 			_end_state()
@@ -222,6 +235,12 @@ func _physics_process(delta: float) -> void:
 		var ddir := dodge_direction if dodge_direction.length() > 0.1 else direction
 		velocity.x = ddir.x * dodge_speed
 		velocity.z = ddir.z * dodge_speed
+	elif state == State.AIR:
+		# Keep momentum when there is no input; steer while airborne.
+		if direction.length() > 0.1:
+			var air_speed := run_speed if (Input.is_action_pressed("sprint") and stamina > 0.1) else walk_speed
+			velocity.x = direction.x * air_speed
+			velocity.z = direction.z * air_speed
 	else:
 		var sprinting := Input.is_action_pressed("sprint") and direction.length() > 0.1 and stamina > 0.1
 		_update_stamina(delta, sprinting)
@@ -234,7 +253,10 @@ func _physics_process(delta: float) -> void:
 		velocity.y = jump_velocity
 		jump_buffer_timer = 0.0
 		coyote_timer = 0.0
+		state = State.AIR
+		state_timer = 0.0
 		jumped = true
+		AnimSetup.enter_air(anim_tree)
 
 	if state == State.LIGHT or state == State.HEAVY:
 		var elapsed := (attack_prep + attack_active + attack_recovery) - state_timer
@@ -269,6 +291,8 @@ func _physics_process(delta: float) -> void:
 
 	_update_locomotion(delta, Vector2(velocity.x, velocity.z).length())
 	move_and_slide()
+	if was_airborne and is_on_floor():
+		_land()
 	if is_on_floor() and velocity.y < 0.0:
 		velocity.y = 0.0
 
@@ -299,11 +323,45 @@ func _update_camera(delta: float) -> void:
 		safe_world.y = 0.35
 	camera.position = camera_pitch.global_basis.inverse() * (safe_world - camera_pitch.global_position)
 
+# Procedural airborne pose (no jump clip yet): forward lean + squash/stretch.
+# The Pose node is a child of Model, so the animation tree still drives the bones.
+func _process(delta: float) -> void:
+	if pose == null:
+		return
+	if dead:
+		pose.scale = Vector3.ONE
+		pose.rotation.x = lerp_angle(pose.rotation.x, 0.0, 1.0 - exp(-10.0 * delta))
+		return
+	var squash_f := 0.0
+	if squash_timer > 0.0:
+		squash_timer = maxf(0.0, squash_timer - delta)
+		var k := clampf(squash_timer / 0.18, 0.0, 1.0)
+		squash_f = k * k * (3.0 - 2.0 * k)
+	var stretch := 0.0
+	if not is_on_floor() and velocity.y > 1.0:
+		stretch = clampf((velocity.y - 1.0) / 5.0, 0.0, 1.0) * 0.05
+	pose.scale = Vector3(
+		1.0 + 0.10 * squash_f - stretch * 0.6,
+		maxf(0.7, 1.0 - 0.12 * squash_f + stretch),
+		1.0 + 0.10 * squash_f - stretch * 0.6
+	)
+	var target_lean := 0.0
+	if not is_on_floor():
+		target_lean = 0.10 if velocity.y > 0.0 else 0.18
+	pose.rotation.x = lerp_angle(pose.rotation.x, target_lean, 1.0 - exp(-10.0 * delta))
+
+func _land() -> void:
+	state = State.IDLE
+	state_timer = 0.0
+	squash_timer = 0.18
+	velocity.y = 0.0
+	AnimSetup.enter_locomotion(anim_tree)
+
 func _update_locomotion(delta: float, planar_speed: float) -> void:
 	if anim_tree == null:
 		return
 	var target := 0.0
-	if state == State.IDLE and is_on_floor():
+	if state == State.IDLE or state == State.AIR:
 		if planar_speed > run_speed * 0.85:
 			target = 2.0
 		elif planar_speed > walk_speed * 0.5:
