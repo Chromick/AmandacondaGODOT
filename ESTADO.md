@@ -1,7 +1,8 @@
 # AmandacondaGodot - estado
 Soulslike dark em Godot 4.7.2 (campus noturno; 5 bosses e narrador no design, ainda nao implementados). Repo: github.com/Chromick/AmandacondaGODOT, branch main.
-Godot console: C:\Users\bruno\Downloads\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe
-Testes: --anim-test (16/16) e --combat-test (22/22), headless com timeout 30s.
-Estado: Player+Chatana rigados (Mixamo) instanciados por codigo em _ready(); 8 clips Mixamo em assets/animations/ (idle walk run light_attack heavy_attack roll_dodge hit_reaction death); AnimationPlayer/Tree via scripts/anim/anim_setup.gd; screenshot validacao em screenshots/anim_light_attack_validation.png.
-Pendencias: Amandaconda usa bones Tripo (mapeamento manual); checar bracos do LuanEvil em jogo; bosses ainda nao implementados.
+Godot console: C:\Users\bruno\Downloads\Godot_v4.7.2-stable_win64\Godot_v4.7.2-stable_win64_console.exe
+Testes: --anim-test 16/16, --combat-test 22/22, --movement-test 17/17 (headless, exit 0).
+Etapa 1 (personagem: movimentacao + fisica) concluida: walk/run/stamina, jump (Space) com gravity/coyote 0.12/buffer 0.12/fall 1.8x, pouso sem passar o chao, rotacao suave, camera suavizada com raycast contra o chao (nao atravessa) e lamp posts com collider; animacao idle/walk/run blendada por velocidade (blend_position 0/1/2), ar = idle. Arquivos: scripts/player/player.gd, scripts/anim/anim_setup.gd, scripts/core/input_router.gd, data/balance.json, scenes/main.tscn, tests/movement_check.gd, tests/movement_screenshot.gd/.tscn.
+Screenshots: screenshots/etapa1_{walk,run,jump,land,hero}.png (render via --write-movie + ffmpeg; editor/MCP nao aberto). Video temporario removido.
+Pendencias: clips de pulo/queda (Etapa 2; ar usa idle), mundo/bosses, Amandaconda bones Tripo, checar bracos do LuanEvil. Inspecao visual dos frames por humano/vision (vision_analyze sem creditos).
 Regras: ler este arquivo antes de qualquer tarefa; nao remapear o projeto; relatorio curto; commit/push so com aprovacao do Bruno; atualizar este arquivo ao fim de cada etapa.

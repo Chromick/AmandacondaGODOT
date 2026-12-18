@@ -88,7 +88,7 @@ static func build(target_skeleton: Skeleton3D, anim_player: AnimationPlayer, ani
 		push_error("AnimSetup: playback null for " + label)
 		return null
 	playback.travel(LOCOMOTION)
-	anim_tree.set("parameters/locomotion/blend_amount", 0.0)
+	anim_tree.set("parameters/locomotion/blend_position", 0.0)
 	print("ANIM_BAKE ok chars=%s bones=%d clips=%d" % [label, target_skeleton.get_bone_count(), CLIPS.size()])
 	return playback
 
@@ -112,7 +112,12 @@ static func reset_animation(anim_tree: AnimationTree, playback: AnimationNodeSta
 	set_condition(anim_tree, "to_locomotion", false)
 	if playback != null:
 		playback.travel(LOCOMOTION)
-	anim_tree.set("parameters/locomotion/blend_amount", 0.0)
+	anim_tree.set("parameters/locomotion/blend_position", 0.0)
+
+static func set_locomotion(anim_tree: AnimationTree, position: float) -> void:
+	if anim_tree == null:
+		return
+	anim_tree.set("parameters/locomotion/blend_position", clampf(position, 0.0, 2.0))
 
 static func set_condition(anim_tree: AnimationTree, condition: String, value: bool) -> void:
 	anim_tree.set("parameters/conditions/" + condition, value)

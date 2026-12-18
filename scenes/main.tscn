@@ -1,4 +1,4 @@
-[gd_scene load_steps=13 format=3]
+[gd_scene load_steps=15 format=3]
 
 [ext_resource type="Script" path="res://scripts/core/main.gd" id="1_main"]
 [ext_resource type="PackedScene" path="res://scenes/player/player.tscn" id="2_player"]
@@ -8,6 +8,8 @@
 [ext_resource type="PackedScene" path="res://tests/combat_check.tscn" id="6_combat_check"]
 [ext_resource type="PackedScene" path="res://tests/visual_check.tscn" id="7_visual_check"]
 [ext_resource type="PackedScene" path="res://tests/anim_check.tscn" id="8_anim_check"]
+[ext_resource type="PackedScene" path="res://tests/movement_check.tscn" id="9_movement_check"]
+[ext_resource type="PackedScene" path="res://tests/movement_screenshot.tscn" id="10_shot_check"]
 
 [sub_resource type="Environment" id="Environment_env"]
 background_mode = 3
@@ -42,6 +44,10 @@ bottom_radius = 0.12
 height = 4.0
 rings = 8
 
+[sub_resource type="CylinderShape3D" id="CylinderShape_post"]
+radius = 0.12
+height = 4.0
+
 [sub_resource type="StandardMaterial3D" id="Material_post"]
 albedo_color = Color(0.035, 0.04, 0.05, 1)
 roughness = 0.6
@@ -66,6 +72,12 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4, 2, 0)
 mesh = SubResource("CylinderMesh_post")
 material_override = SubResource("Material_post")
 
+[node name="Body" type="StaticBody3D" parent="LampPost_A"]
+
+[node name="Collision" type="CollisionShape3D" parent="LampPost_A/Body"]
+position = Vector3(0, 0, 0)
+shape = SubResource("CylinderShape_post")
+
 [node name="LampLight_A" type="OmniLight3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4, 4.2, 0)
 light_color = Color(1.0, 0.72, 0.45, 1)
@@ -78,6 +90,12 @@ shadow_blur = 0.5
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 2, 6)
 mesh = SubResource("CylinderMesh_post")
 material_override = SubResource("Material_post")
+
+[node name="Body" type="StaticBody3D" parent="LampPost_B"]
+
+[node name="Collision" type="CollisionShape3D" parent="LampPost_B/Body"]
+position = Vector3(0, 0, 0)
+shape = SubResource("CylinderShape_post")
 
 [node name="LampLight_B" type="OmniLight3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 4.2, 6)
@@ -112,3 +130,5 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
 [node name="CombatCheck" parent="." instance=ExtResource("6_combat_check")]
 [node name="VisualCheck" parent="." instance=ExtResource("7_visual_check")]
 [node name="AnimCheck" parent="." instance=ExtResource("8_anim_check")]
+[node name="MovementCheck" parent="." instance=ExtResource("9_movement_check")]
+[node name="ShotCheck" parent="." instance=ExtResource("10_shot_check")]

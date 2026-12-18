@@ -5,6 +5,7 @@ const AnimSetup := preload("res://scripts/anim/anim_setup.gd")
 enum State { IDLE, LIGHT, HEAVY, DODGE, DEAD }
 
 @export var mouse_sensitivity := 0.0025
+@export var camera_distance: float = 4.5
 @export var gravity := 18.0
 
 var camera_pivot: Node3D
@@ -45,6 +46,17 @@ var sprint_drain: float = 8.0
 var regen_delay: float = 0.8
 var stamina_delay: float = 0.0
 
+var camera: Camera3D
+var camera_yaw_target: float = 0.0
+var camera_pitch_target: float = 0.0
+var jump_velocity: float = 6.0
+var fall_gravity_multiplier: float = 1.8
+var coyote_time: float = 0.12
+var jump_buffer_time: float = 0.12
+var coyote_timer: float = 0.0
+var jump_buffer_timer: float = 0.0
+var locomotion_blend: float = 0.0
+
 func _ready() -> void:
 	camera_pivot = $CameraPivot
 	camera_pitch = $CameraPivot/CameraPitch
@@ -63,6 +75,13 @@ func _ready() -> void:
 	dodge_speed = float(balance.get("dodge_speed", 7.0))
 	sprint_drain = float(balance.get("sprint_drain", 8.0))
 	regen_delay = float(balance.get("stamina_regen_delay", 0.8))
+	jump_velocity = float(balance.get("jump_velocity", 6.0))
+	fall_gravity_multiplier = float(balance.get("fall_gravity_multiplier", 1.8))
+	coyote_time = float(balance.get("coyote_time", 0.12))
+	jump_buffer_time = float(balance.get("jump_buffer_time", 0.12))
+	camera = $CameraPivot/CameraPitch/Camera3D
+	camera_yaw_target = camera_pivot.rotation.y
+	camera_pitch_target = camera_pitch.rotation.x
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	add_to_group("player")
@@ -109,9 +128,8 @@ func reset_animation() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		if locked_target == null:
-			camera_pivot.rotate_y(-event.relative.x * mouse_sensitivity)
-			camera_pitch.rotate_x(-event.relative.y * mouse_sensitivity)
-			camera_pitch.rotation.x = clampf(camera_pitch.rotation.x, -0.35, 1.25)
+			camera_yaw_target = wrapf(camera_yaw_target - event.relative.x * mouse_sensitivity, -PI, PI)
+			camera_pitch_target = clampf(camera_pitch_target - event.relative.y * mouse_sensitivity, -0.35, 0.6)
 	elif event.is_action_pressed("lock_on"):
 		_toggle_lock()
 
@@ -153,6 +171,8 @@ func _physics_process(delta: float) -> void:
 			is_invulnerable = true
 			invuln_timer = float(balance.get("dodge_iframes_duration", 0.3))
 
+	_update_camera(delta)
+
 	var input_dir := Input.get_vector("move_left", "move_right", "move_backward", "move_forward")
 	if Input.get_connected_joypads().has(0):
 		var stick := Vector2(
@@ -162,7 +182,6 @@ func _physics_process(delta: float) -> void:
 		if stick.length() > 0.2:
 			input_dir = input_dir.move_toward(stick.normalized(), delta * 12.0)
 
-	var yaw := camera_pivot.rotation.y
 	if locked_target != null:
 		if not is_instance_valid(locked_target):
 			locked_target = null
@@ -170,17 +189,34 @@ func _physics_process(delta: float) -> void:
 			var to_target := locked_target.global_position - global_position
 			var flat := Vector2(to_target.x, to_target.z)
 			if flat.length() > 0.1:
-				yaw = atan2(-to_target.x, -to_target.z)
-				var pitch_target := clampf(atan2(to_target.y, flat.length()), -0.35, 1.25)
-				camera_pivot.rotation.y = lerp_angle(camera_pivot.rotation.y, yaw, 1.0 - exp(-8.0 * delta))
-				camera_pitch.rotation.x = lerp(camera_pitch.rotation.x, pitch_target, 1.0 - exp(-8.0 * delta))
-				yaw = camera_pivot.rotation.y
+				camera_yaw_target = atan2(-to_target.x, -to_target.z)
+				camera_pitch_target = clampf(atan2(to_target.y, flat.length()), -0.35, 0.6)
 
+	var yaw := camera_pivot.rotation.y
 	var forward := Vector3(-sin(yaw), 0.0, -cos(yaw))
 	var right := Vector3(-forward.z, 0.0, forward.x)
 	var direction := forward * input_dir.y + right * input_dir.x
 	if direction.length() > 1.0:
 		direction = direction.normalized()
+
+	# Gravity. Falling uses a stronger multiplier for a snappier descent.
+	if is_on_floor():
+		if velocity.y < 0.0:
+			velocity.y = 0.0
+	else:
+		var g := gravity
+		if velocity.y < 0.0:
+			g *= fall_gravity_multiplier
+		velocity.y -= g * delta
+
+	if Input.is_action_just_pressed("jump"):
+		jump_buffer_timer = jump_buffer_time
+	else:
+		jump_buffer_timer = maxf(0.0, jump_buffer_timer - delta)
+	if is_on_floor():
+		coyote_timer = coyote_time
+	else:
+		coyote_timer = maxf(0.0, coyote_timer - delta)
 
 	if state == State.DODGE:
 		var ddir := dodge_direction if dodge_direction.length() > 0.1 else direction
@@ -192,6 +228,13 @@ func _physics_process(delta: float) -> void:
 		var speed := run_speed if sprinting and stamina > 0.1 else walk_speed
 		velocity.x = direction.x * speed
 		velocity.z = direction.z * speed
+
+	var jumped := false
+	if state == State.IDLE and jump_buffer_timer > 0.0 and (is_on_floor() or coyote_timer > 0.0):
+		velocity.y = jump_velocity
+		jump_buffer_timer = 0.0
+		coyote_timer = 0.0
+		jumped = true
 
 	if state == State.LIGHT or state == State.HEAVY:
 		var elapsed := (attack_prep + attack_active + attack_recovery) - state_timer
@@ -216,7 +259,7 @@ func _physics_process(delta: float) -> void:
 		var target_y_rot := atan2(-direction.x, -direction.z)
 		model.rotation.y = lerp_angle(model.rotation.y, target_y_rot, 1.0 - exp(-14.0 * delta))
 
-	if state == State.IDLE:
+	if state == State.IDLE and not jumped:
 		if Input.is_action_just_pressed("attack_light"):
 			_try_attack("light")
 		elif Input.is_action_just_pressed("attack_heavy"):
@@ -224,7 +267,49 @@ func _physics_process(delta: float) -> void:
 		elif Input.is_action_just_pressed("dodge"):
 			_try_dodge(direction)
 
+	_update_locomotion(delta, Vector2(velocity.x, velocity.z).length())
 	move_and_slide()
+	if is_on_floor() and velocity.y < 0.0:
+		velocity.y = 0.0
+
+func _update_camera(delta: float) -> void:
+	if camera == null or camera_pivot == null or camera_pitch == null:
+		return
+	camera_pivot.rotation.y = lerp_angle(camera_pivot.rotation.y, camera_yaw_target, 1.0 - exp(-14.0 * delta))
+	camera_pitch.rotation.x = lerp(camera_pitch.rotation.x, camera_pitch_target, 1.0 - exp(-18.0 * delta))
+
+	# Smooth the camera rig behind the player so movement doesn't jitter the view.
+	var pivot_target := global_position + Vector3(0.0, 1.5, 0.0)
+	camera_pivot.global_position = camera_pivot.global_position.lerp(pivot_target, 1.0 - exp(-16.0 * delta))
+
+	# Pull the camera in if geometry (especially the floor) is between it and the pivot.
+	var pivot_pos := camera_pivot.global_position
+	var desired_world := camera_pitch.global_position + (camera_pitch.global_basis * Vector3(0.0, 0.4, camera_distance))
+	var dir := desired_world - pivot_pos
+	var query := PhysicsRayQueryParameters3D.create(pivot_pos, desired_world, 1, [self.get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	var safe_world := desired_world
+	if not hit.is_empty():
+		var hit_position: Vector3 = hit.get("position", pivot_pos)
+		var hit_normal: Vector3 = hit.get("normal", Vector3.ZERO)
+		safe_world = pivot_pos + dir * hit_position.distance_to(pivot_pos)
+		if hit_normal.y > 0.5:
+			safe_world.y = maxf(safe_world.y, hit_position.y + 0.35)
+	if safe_world.y < 0.35:
+		safe_world.y = 0.35
+	camera.position = camera_pitch.global_basis.inverse() * (safe_world - camera_pitch.global_position)
+
+func _update_locomotion(delta: float, planar_speed: float) -> void:
+	if anim_tree == null:
+		return
+	var target := 0.0
+	if state == State.IDLE and is_on_floor():
+		if planar_speed > run_speed * 0.85:
+			target = 2.0
+		elif planar_speed > walk_speed * 0.5:
+			target = 1.0
+	locomotion_blend = lerpf(locomotion_blend, target, 1.0 - exp(-12.0 * delta))
+	AnimSetup.set_locomotion(anim_tree, locomotion_blend)
 
 func _update_stamina(delta: float, sprinting: bool) -> void:
 	if state != State.IDLE:
