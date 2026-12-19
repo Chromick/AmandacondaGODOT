@@ -146,6 +146,11 @@ func _test_weapon() -> void:
 	_check("Keyboard scaled as weapon", player.weapon != null and is_equal_approx(player.weapon.scale.x, 0.28), "scale=%.2f" % (player.weapon.scale.x if player.weapon != null else -1.0))
 	if player.weapon != null:
 		_check("Keyboard world length ~0.49 m", absf(player.weapon.global_basis.x.length() - 0.49) < 0.05, "len=%.2f" % player.weapon.global_basis.x.length())
+		var kb_local: AABB = mi.mesh.get_aabb()
+		var kb_thick: float = player.weapon.global_basis.y.length() * kb_local.size.y
+		var kb_wide: float = player.weapon.global_basis.z.length() * kb_local.size.z
+		_check("Keyboard thickness ~0.07 m (0.40 of source)", absf(kb_thick - 0.070) < 0.012, "thick=%.3f" % kb_thick)
+		_check("Keyboard width ~0.17 m", absf(kb_wide - 0.170) < 0.025, "width=%.3f" % kb_wide)
 		var key_up: Vector3 = player.weapon.global_basis.y.normalized()
 		var hand_x: Vector3 = player.weapon_bone.global_basis.x.normalized()
 		_check("Keyboard key face follows hand", absf(key_up.dot(hand_x) - 1.0) < 0.12, "dot=%.2f" % key_up.dot(hand_x))
