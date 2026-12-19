@@ -3,7 +3,7 @@ extends CharacterBody3D
 const AnimSetup := preload("res://scripts/anim/anim_setup.gd")
 const AnimMixamo := preload("res://scripts/anim/anim_mixamo.gd")
 
-enum State { IDLE, LIGHT, HEAVY, DODGE, AIR, DEAD, BLOCK }
+enum State { IDLE, LIGHT, HEAVY, DODGE, AIR, DEAD, BLOCK, HADOUKEN }
 
 @export var mouse_sensitivity := 0.0025
 @export var camera_distance: float = 4.5
@@ -53,6 +53,16 @@ var stamina_delay: float = 0.0
 var camera: Camera3D
 var camera_yaw_target: float = 0.0
 var camera_pitch_target: float = 0.0
+var weapon_bone: BoneAttachment3D
+var weapon: Node3D
+var arc_effect: Node3D
+var arc_mesh: MeshInstance3D
+var arc_material: StandardMaterial3D
+var last_projectile: Area3D
+var hadouken_spawned := false
+var hadouken_cooldown_timer := 0.0
+var hadouken_max_cooldown := 2.8
+var hadouken_data: Dictionary = {}
 var jump_velocity: float = 6.0
 var fall_gravity_multiplier: float = 1.8
 var coyote_time: float = 0.12
@@ -92,6 +102,10 @@ func _ready() -> void:
 	fall_gravity_multiplier = float(balance.get("fall_gravity_multiplier", 1.8))
 	coyote_time = float(balance.get("coyote_time", 0.12))
 	jump_buffer_time = float(balance.get("jump_buffer_time", 0.12))
+	hadouken_data = balance.get("hadouken", {})
+	hadouken_max_cooldown = float(hadouken_data.get("cooldown", 2.8))
+	_attach_weapon()
+	_build_arc()
 	camera = $CameraPivot/CameraPitch/Camera3D
 	camera_yaw_target = camera_pivot.rotation.y
 	camera_pitch_target = camera_pitch.rotation.x
@@ -190,6 +204,8 @@ func _physics_process(delta: float) -> void:
 		if invuln_timer <= 0.0:
 			is_invulnerable = false
 			invuln_timer = 0.0
+	if hadouken_cooldown_timer > 0.0:
+		hadouken_cooldown_timer = maxf(0.0, hadouken_cooldown_timer - delta)
 	if invuln_pending > 0.0:
 		invuln_pending -= delta
 		if invuln_pending <= 0.0:
@@ -333,6 +349,8 @@ func _physics_process(delta: float) -> void:
 			_try_attack("heavy")
 		elif Input.is_action_just_pressed("dodge"):
 			_try_dodge(direction)
+		elif Input.is_action_just_pressed("hadouken"):
+			_try_hadouken()
 	if block_held and not Input.is_action_pressed("block"):
 		block_held = false
 		state = State.IDLE
@@ -340,6 +358,12 @@ func _physics_process(delta: float) -> void:
 		AnimSetup.enter_locomotion(anim_tree)
 
 	_update_locomotion(delta, Vector2(velocity.x, velocity.z).length())
+	_update_arc(delta)
+	if state == State.HADOUKEN and not hadouken_spawned:
+		var elapsed := (attack_prep + attack_active + attack_recovery) - state_timer
+		if elapsed >= attack_prep:
+			_spawn_hadouken_projectile()
+			hadouken_spawned = true
 	move_and_slide()
 	if was_airborne and is_on_floor():
 		_land()
@@ -497,6 +521,167 @@ func _try_block() -> void:
 	state_timer = 0.0
 	AnimSetup.start_action(anim_tree, "block")
 
+func _attach_weapon() -> void:
+	var model_root: Node3D = $Model/Pose/Visual/PlayerModel
+	var skeleton := AnimSetup.find_skeleton(model_root)
+	if skeleton == null:
+		push_error("PLAYER_WEAPON: Skeleton3D not found")
+		return
+	var bone := BoneAttachment3D.new()
+	bone.name = "WeaponBone"
+	bone.bone_name = &"mixamorig_RightHand"
+	skeleton.add_child(bone)
+	var packed: PackedScene = load("res://assets/models/Keyboard_Gamer_RGB.glb")
+	if packed == null:
+		push_error("PLAYER_WEAPON: keyboard GLB failed to load")
+		return
+	var weapon_node: Node3D = packed.instantiate()
+	weapon_node.name = "KeyboardWeapon"
+	# Melee grip: the keyboard's long edge (local X) is held by the fingers and
+	# points along the hand's +Y; the large face lies in the hand's YZ plane.
+	# +90 deg about the hand's Z maps X->Y and Y->-X. Scale 0.25 -> ~25 cm blade.
+	weapon_node.rotation.z = PI * 0.5
+	weapon_node.scale = Vector3.ONE * 0.25
+	weapon_node.position = Vector3(-0.015, 0.0, 0.0)
+	bone.add_child(weapon_node)
+	weapon_bone = bone
+	weapon = weapon_node
+	print("PLAYER_WEAPON attached bone=mixamorig_RightHand scale=0.25 mesh=", weapon_node.name)
+
+func _build_arc() -> void:
+	arc_effect = Node3D.new()
+	arc_effect.name = "ArcEffect"
+	arc_effect.position = Vector3(0.0, 0.0, -1.1)
+	arc_effect.visible = false
+	$Model.add_child(arc_effect)
+	var mesh := _make_arc_mesh()
+	arc_mesh = MeshInstance3D.new()
+	arc_mesh.name = "ArcMesh"
+	arc_mesh.mesh = mesh
+	arc_material = StandardMaterial3D.new()
+	arc_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	arc_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	arc_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	arc_material.depth_draw = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	arc_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	arc_material.albedo_color = Color.WHITE
+	arc_material.vertex_color_use_albedo = true
+	arc_material.vertex_color_light_emission = true
+	arc_material.emission_enabled = true
+	arc_material.emission = Color.WHITE
+	arc_material.emission_energy_multiplier = 2.0
+	arc_mesh.material_override = arc_material
+	arc_effect.add_child(arc_mesh)
+
+func _make_arc_mesh() -> ArrayMesh:
+	# A 270-degree RGB tube around the player's forward: red -> green -> blue
+	# along the arc, additive/translucent, visible only in the melee active window.
+	var arc_segments := 48
+	var radial_segments := 8
+	var radius := 1.0
+	var tube := 0.045
+	var sweep := PI * 1.5
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	for i in arc_segments + 1:
+		var a := sweep * float(i) / float(arc_segments)
+		var radial := Vector3(cos(a), sin(a), 0.0)
+		var center_i := Vector3(0.0, 1.0, 0.0) + radial * radius
+		for j in radial_segments + 1:
+			var t := TAU * float(j) / float(radial_segments)
+			var offset := radial * cos(t) * tube + Vector3(0.0, 0.0, 1.0) * sin(t) * tube
+			verts.append(center_i + offset)
+			normals.append(offset.normalized())
+			uvs.append(Vector2(float(i) / float(arc_segments), float(j) / float(radial_segments)))
+			var grad := float(i) / float(arc_segments)
+			var col: Color
+			if grad < 0.5:
+				col = Color(1.0, 0.0, 0.0).lerp(Color(0.0, 1.0, 0.0), grad * 2.0)
+			else:
+				col = Color(0.0, 1.0, 0.0).lerp(Color(0.0, 0.0, 1.0), (grad - 0.5) * 2.0)
+			colors.append(col)
+	for i in arc_segments:
+		for j in radial_segments:
+			var a := i * (radial_segments + 1) + j
+			var b := a + 1
+			var c := a + radial_segments + 1
+			var d := c + 1
+			indices.append_array([a, b, d, a, d, c])
+	var mesh := ArrayMesh.new()
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_INDEX] = indices
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+func _try_hadouken() -> void:
+	if state != State.IDLE:
+		return
+	if hadouken_cooldown_timer > 0.0:
+		return
+	var data: Dictionary = hadouken_data if not hadouken_data.is_empty() else balance.get("hadouken", {})
+	var cost := float(data.get("stamina_cost", 30.0))
+	if stamina < cost:
+		return
+	stamina -= cost
+	hadouken_cooldown_timer = float(data.get("cooldown", 2.8))
+	attack_prep = float(data.get("prep", 0.35))
+	attack_active = float(data.get("active", 0.45))
+	attack_recovery = float(data.get("recovery", 1.6))
+	state_timer = attack_prep + attack_active + attack_recovery
+	state = State.HADOUKEN
+	attack_damage = float(data.get("damage", 22.0))
+	hit_applied = false
+	hadouken_spawned = false
+	attack_hitbox.monitoring = false
+	AnimSetup.start_action(anim_tree, "hadouken")
+	print("HADOUKEN start stamina=", stamina, " cooldown=", hadouken_cooldown_timer, " len=", state_timer)
+
+func _spawn_hadouken_projectile() -> void:
+	var packed: PackedScene = load("res://scenes/combat/hadouken_projectile.tscn")
+	if packed == null:
+		push_error("HADOUKEN: projectile scene missing")
+		return
+	var projectile = packed.instantiate()
+	get_tree().current_scene.add_child(projectile)
+	var spawn := weapon_bone.global_position if weapon_bone != null else global_position + Vector3(0.0, 1.2, -0.4)
+	var forward := Vector3.ZERO
+	if locked_target != null and is_instance_valid(locked_target):
+		forward = locked_target.global_position - spawn
+		forward.y = 0.0
+	if forward.length() < 0.1:
+		forward = -model.global_transform.basis.z
+	forward.y = 0.0
+	if forward.length() < 0.1:
+		forward = Vector3.FORWARD
+	forward = forward.normalized()
+	spawn += forward * 0.25
+	last_projectile = projectile
+	projectile.setup(spawn, forward * 20.0, attack_damage)
+	print("HADOUKEN projectile spawn=", spawn, " dir=", forward, " dmg=", attack_damage)
+
+func _update_arc(_delta: float) -> void:
+	if arc_effect == null or arc_mesh == null:
+		return
+	var show := false
+	if state == State.LIGHT or state == State.HEAVY:
+		var elapsed := (attack_prep + attack_active + attack_recovery) - state_timer
+		if elapsed >= attack_prep and elapsed < attack_prep + attack_active:
+			show = true
+	arc_effect.visible = show
+	if not show:
+		return
+	var scale := 1.25 if state == State.HEAVY else 1.0
+	var pulse := 1.0 + 0.06 * sin(float(Time.get_ticks_msec()) / 60.0)
+	arc_mesh.scale = Vector3.ONE * scale * pulse
+
 func _try_attack(kind: String) -> void:
 	if state != State.IDLE:
 		return
@@ -559,6 +744,8 @@ func _end_state() -> void:
 		invuln_timer = 0.0
 		invuln_pending = 0.0
 		dodge_traveled = 0.0
+	elif state == State.HADOUKEN:
+		hadouken_spawned = false
 	state = State.IDLE
 	state_timer = 0.0
 	hit_applied = false

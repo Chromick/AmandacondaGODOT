@@ -36,8 +36,8 @@ const LOCK_STATE := "lock_locomotion"
 const LAND_STATE := "land"
 const AIR_STATE := "air"
 const TAKEOFF_STATE := "takeoff"
-const ACTION_STATES := ["light", "heavy", "dodge", "hit"]
-const ALL_ACTION_STATES := ["light", "heavy", "block", "dodge", "hit"]
+const ACTION_STATES := ["light", "heavy", "dodge", "hit", "hadouken"]
+const ALL_ACTION_STATES := ["light", "heavy", "block", "dodge", "hit", "hadouken"]
 const DEATH_STATE := "death"
 const STATE_CLIPS := {
 	"light": "light_attack",
@@ -46,6 +46,7 @@ const STATE_CLIPS := {
 	"dodge": "roll_dodge",
 	"hit": "hit_reaction",
 	"death": "death",
+	"hadouken": "hadouken",
 }
 const CONDITIONS := {
 	"light": "to_light",
@@ -54,6 +55,7 @@ const CONDITIONS := {
 	"dodge": "to_dodge",
 	"hit": "to_hit",
 	"death": "to_death",
+	"hadouken": "to_hadouken",
 }
 const TAKEOFF_LEN := 0.30
 const PROFILE_BONES := [

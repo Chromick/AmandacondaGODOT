@@ -2,6 +2,7 @@ extends CanvasLayer
 
 var hp_bar: ProgressBar
 var stamina_bar: ProgressBar
+var hadouken_bar: ProgressBar
 var enemy_bar: ProgressBar
 var enemy_label: Label
 var player: Node = null
@@ -47,6 +48,14 @@ func _ready() -> void:
 	stamina_bar = _make_bar(Color(0.55, 0.38, 0.16, 1))
 	box.add_child(stamina_bar)
 
+	var hadouken_label := Label.new()
+	hadouken_label.text = "FEITICEIRO  (F)"
+	hadouken_label.add_theme_color_override("font_color", Color(0.72, 0.75, 0.78, 1))
+	hadouken_label.add_theme_font_size_override("font_size", 14)
+	box.add_child(hadouken_label)
+	hadouken_bar = _make_bar(Color(0.45, 0.2, 0.9, 1))
+	box.add_child(hadouken_bar)
+
 	var enemy_panel := PanelContainer.new()
 	enemy_panel.anchor_left = 0.5
 	enemy_panel.anchor_top = 0.0
@@ -90,6 +99,11 @@ func _process(_delta: float) -> void:
 		var stam: float = _num(player, "stamina", 0.0)
 		stamina_bar.max_value = max_stamina
 		stamina_bar.value = clampf(stam, 0.0, max_stamina)
+
+		var cd: float = _num(player, "hadouken_cooldown_timer", 0.0)
+		var max_cd: float = maxf(_num(player, "hadouken_max_cooldown", 2.8), 1.0)
+		hadouken_bar.max_value = max_cd
+		hadouken_bar.value = clampf(cd, 0.0, max_cd)
 
 	if enemy != null and not _flag(enemy, "dead", false):
 		enemy_bar.visible = true

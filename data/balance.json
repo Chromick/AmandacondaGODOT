@@ -31,6 +31,14 @@
       "recovery": 0.7,
       "damage": 28.0,
       "stamina_cost": 20.0
+    },
+    "hadouken": {
+      "prep": 0.35,
+      "active": 0.45,
+      "recovery": 1.6,
+      "damage": 22.0,
+      "stamina_cost": 30.0,
+      "cooldown": 2.8
     }
   },
   "enemy_test": {

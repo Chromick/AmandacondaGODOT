@@ -39,6 +39,9 @@ const TAKEOFF_FROM := 0.0
 const TAKEOFF_TO := 0.30
 const AIR_FROM := 0.30
 const AIR_TO := 2.36666666666667
+# Fireball FBX: animation-only, same 65-bone Mixamo rig. Trim the cast to the
+# combat window so the animation and the player's HADOUKEN timer stay in sync.
+const HADOUKEN_LEN := 2.4
 
 const LOCOMOTION := "locomotion"
 const TAKEOFF_STATE := "takeoff"
@@ -86,6 +89,14 @@ static func build(target_skeleton: Skeleton3D, anim_player: AnimationPlayer, ani
 	# Aliases kept for the 13-clip library contract and the legacy state machine.
 	lib.add_animation(&"sprint", sources["run"].duplicate())
 	lib.add_animation(&"block", sources["idle"].duplicate())
+	# Hadouken: the supplied Fireball FBX (same rig, animation-only) trimmed to
+	# the 2.4 s cast window. It is added directly: no retarget, same bone names.
+	var fireball := _load_clip("Player_Fireball.fbx")
+	if fireball != null:
+		_validate_bones(target_skeleton, fireball, "hadouken")
+		var hadouken := _trim(fireball, 0.0, HADOUKEN_LEN, Animation.LOOP_NONE)
+		lib.add_animation(&"hadouken", hadouken)
+		print("ANIM_MIXAMO hadouken tracks=", hadouken.get_track_count(), " len=", hadouken.length)
 	for alias in ["idle", "walk", "run", "sprint", "block"]:
 		var a: Animation = lib.get_animation(StringName(alias))
 		if a != null:
@@ -198,7 +209,7 @@ static func _finish(anim_player: AnimationPlayer, anim_tree: AnimationTree, labe
 	if playback == null:
 		push_error("AnimMixamo: playback null for " + label)
 		return null
-	for clip_name in ["idle", "walk", "run", "sprint", "jump_takeoff", "jump_air", "roll_dodge", "light_attack", "heavy_attack", "block", "hit_reaction", "death", "strafe_left", "strafe_right", "walk_back"]:
+	for clip_name in ["idle", "walk", "run", "sprint", "jump_takeoff", "jump_air", "roll_dodge", "light_attack", "heavy_attack", "block", "hit_reaction", "death", "strafe_left", "strafe_right", "walk_back", "hadouken"]:
 		if not anim_player.get_animation_library(&"").has_animation(StringName(clip_name)):
 			push_error("AnimMixamo: clip '%s' missing after bind" % clip_name)
 	playback.travel(LOCOMOTION)

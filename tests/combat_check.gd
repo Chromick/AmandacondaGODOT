@@ -19,8 +19,12 @@ func _ready() -> void:
 
 func _run() -> void:
 	await _test_movement()
+	await _test_weapon()
+	await _test_arc()
+	await _test_melee_anti_spam()
 	await _test_combat()
 	await _test_dodge()
+	await _test_hadouken()
 	await _test_death()
 	await _test_stamina_regen()
 	if failures.is_empty():
@@ -65,7 +69,117 @@ func _test_movement() -> void:
 	_check("S moves toward camera (Z increases)", s_pos.z > w_pos.z + 1.0, "S_Z=%.2f W_Z=%.2f" % [s_pos.z, w_pos.z])
 	player.global_position = Vector3.ZERO
 
+func _reset_combat_state() -> void:
+	enemy.reset_combat()
+	enemy.set_physics_process(false)
+	player.global_position = Vector3.ZERO
+	player.velocity = Vector3.ZERO
+	player.health = player.max_health
+	player.stamina = player.max_stamina
+	player.state = 0  # IDLE
+	player.state_timer = 0.0
+	player.hadouken_spawned = false
+	player.hadouken_cooldown_timer = 0.0
+	player.attack_hitbox.monitoring = false
+	player.is_invulnerable = true
+	player.invuln_timer = 1000.0
+	player.reset_animation()
+	if player.locked_target != enemy:
+		player._toggle_lock()
+
+func _find_mesh(node: Node) -> MeshInstance3D:
+	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
+		return node
+	for c in node.get_children():
+		var found := _find_mesh(c)
+		if found != null:
+			return found
+	return null
+
+func _mesh_tris(mi: MeshInstance3D) -> int:
+	var m := mi.mesh
+	if m == null:
+		return 0
+	var total := 0
+	for s in m.get_surface_count():
+		var arrays: Array = m.surface_get_arrays(s)
+		var idx = arrays[Mesh.ARRAY_INDEX]
+		if idx != null and idx.size() > 0:
+			total += idx.size() / 3
+		else:
+			total += arrays[Mesh.ARRAY_VERTEX].size() / 3
+	return total
+
+func _arc_has_rgb() -> bool:
+	var mi: MeshInstance3D = player.arc_mesh
+	if mi == null or mi.mesh == null or mi.mesh.get_surface_count() == 0:
+		return false
+	var arrays: Array = mi.mesh.surface_get_arrays(0)
+	var cols = arrays[Mesh.ARRAY_COLOR]
+	if cols == null or cols.size() == 0:
+		return false
+	var has_r := false
+	var has_g := false
+	var has_b := false
+	for c in cols:
+		if c.r > 0.5:
+			has_r = true
+		if c.g > 0.5:
+			has_g = true
+		if c.b > 0.5:
+			has_b = true
+	return has_r and has_g and has_b
+
+func _test_weapon() -> void:
+	_reset_combat_state()
+	_check("Weapon bone on right hand", player.weapon_bone != null and player.weapon_bone.bone_name == &"mixamorig_RightHand", "bone=%s" % (player.weapon_bone.bone_name if player.weapon_bone != null else "none"))
+	_check("Keyboard attached to hand bone", player.weapon != null and player.weapon.get_parent() == player.weapon_bone, "parent=%s" % (player.weapon.get_parent() if player.weapon != null else "none"))
+	var mi: MeshInstance3D = _find_mesh(player.weapon)
+	_check("Keyboard mesh present", mi != null, "mesh=%s" % (mi.name if mi != null else "none"))
+	var mat: Material = null
+	if mi != null and mi.mesh != null and mi.mesh.get_surface_count() > 0:
+		mat = mi.mesh.surface_get_material(0)
+	_check("Keyboard RGB texture kept", mat is BaseMaterial3D and (mat as BaseMaterial3D).albedo_texture != null, "mat=%s" % (mat.resource_path if mat != null else "none"))
+	_check("Keyboard under 30k tris", mi != null and _mesh_tris(mi) < 30000, "tris=%d" % _mesh_tris(mi))
+	_check("Keyboard scaled as weapon", player.weapon != null and is_equal_approx(player.weapon.scale.x, 0.25), "scale=%.2f" % (player.weapon.scale.x if player.weapon != null else -1.0))
+	if player.weapon_bone != null and player.weapon != null:
+		var d: float = player.weapon.global_position.distance_to(player.weapon_bone.global_position)
+		_check("Keyboard held at hand", d < 0.6, "dist=%.2f" % d)
+	_check("Keyboard visible in idle", player.weapon != null and player.weapon.visible, "visible=%s" % (player.weapon.visible if player.weapon != null else false))
+
+func _test_arc() -> void:
+	_reset_combat_state()
+	enemy.global_position = Vector3(4.0, 0.0, 2.0)
+	player.global_position = Vector3.ZERO
+	player.velocity = Vector3.ZERO
+	player._try_attack("light")
+	await get_tree().create_timer(0.45).timeout
+	_check("Light arc visible in active window", player.arc_effect != null and player.arc_effect.visible, "state=%d" % player.state)
+	_check("Arc mesh has RGB vertices", _arc_has_rgb(), "mesh=%s" % (player.arc_mesh.name if player.arc_mesh != null else "none"))
+	await get_tree().create_timer(0.6).timeout
+	_check("Light arc hidden after active", player.arc_effect != null and not player.arc_effect.visible, "state=%d" % player.state)
+	player._try_attack("heavy")
+	await get_tree().create_timer(0.75).timeout
+	_check("Heavy arc visible and larger", player.arc_effect != null and player.arc_effect.visible and player.arc_mesh != null and player.arc_mesh.scale.x > 1.1, "scale=%.2f" % (player.arc_mesh.scale.x if player.arc_mesh != null else -1.0))
+	await get_tree().create_timer(1.0).timeout
+	_check("Heavy arc hidden after active", player.arc_effect != null and not player.arc_effect.visible, "state=%d" % player.state)
+
+func _test_melee_anti_spam() -> void:
+	_reset_combat_state()
+	player.global_position = Vector3(0.0, 0.0, 0.0)
+	enemy.global_position = Vector3(6.0, 0.0, 2.0)
+	player._try_attack("light")
+	var state1: int = player.state
+	var stamina1: float = player.stamina
+	player._try_attack("light")
+	player._try_attack("heavy")
+	_check("Melee cannot be spammed during active", player.state == state1 and player.state != 0, "state=%d" % player.state)
+	_check("Blocked melee does not charge stamina", is_equal_approx(player.stamina, stamina1), "stam=%.1f -> %.1f" % [stamina1, player.stamina])
+	await get_tree().create_timer(1.2).timeout
+	_check("Melee finishes and returns to idle", player.state == 0, "state=%d" % player.state)
+
 func _test_combat() -> void:
+	enemy.set_physics_process(true)
 	enemy.reset_combat()
 	player.global_position = Vector3(3.2, 0, 1.2)
 	player.velocity = Vector3.ZERO
@@ -132,7 +246,41 @@ func _test_dodge() -> void:
 	await get_tree().create_timer(0.6).timeout
 	_check("Dodge ends and i-frames expire", not player.is_invulnerable, "invuln=%s" % str(player.is_invulnerable))
 
+func _test_hadouken() -> void:
+	_reset_combat_state()
+	enemy.spawn_position = Vector3(6.0, 0.0, 0.0)
+	enemy.reset_combat()
+	enemy.global_position = Vector3(6.0, 0.0, 0.0)
+	enemy.set_physics_process(false)
+	player.global_position = Vector3.ZERO
+	player.velocity = Vector3.ZERO
+	if player.locked_target != enemy:
+		player._toggle_lock()
+	await get_tree().create_timer(0.5).timeout
+	var e0: float = enemy.health
+	var st0: float = player.stamina
+	player._try_hadouken()
+	_check("Hadouken starts", player.state == 7, "state=%d" % player.state)
+	_check("Hadouken costs stamina", player.stamina < st0 - 25.0, "stam=%.1f -> %.1f" % [st0, player.stamina])
+	_check("Hadouken cooldown set", player.hadouken_cooldown_timer > 2.0, "cd=%.2f" % player.hadouken_cooldown_timer)
+	await get_tree().create_timer(0.42).timeout
+	_check("Hadouken projectile spawned", player.last_projectile != null and is_instance_valid(player.last_projectile), "proj=%s" % player.last_projectile)
+	if player.last_projectile != null and is_instance_valid(player.last_projectile):
+		_check("Projectile flies fast", player.last_projectile.velocity.length() > 15.0, "speed=%.1f" % player.last_projectile.velocity.length())
+		var d: float = player.last_projectile.global_position.distance_to(player.weapon_bone.global_position)
+		_check("Projectile leaves hand", d < 2.0, "dist=%.2f" % d)
+	await get_tree().create_timer(1.2).timeout
+	_check("Hadouken hits enemy", enemy.health < e0 - 15.0, "enemy %.1f -> %.1f" % [e0, enemy.health])
+	_check("Hadouken damage is single hit", enemy.health < e0 - 18.0 and enemy.health > e0 - 30.0, "delta=%.1f" % (e0 - enemy.health))
+	await get_tree().create_timer(1.0).timeout
+	_check("Hadouken cast ends", player.state == 0, "state=%d" % player.state)
+	var stamina_blocked: float = player.stamina
+	player._try_hadouken()
+	_check("Hadouken blocked by cooldown", player.state != 7 and is_equal_approx(player.stamina, stamina_blocked), "state=%d stam=%.1f" % [player.state, player.stamina])
+	enemy.set_physics_process(true)
+
 func _test_death() -> void:
+	enemy.set_physics_process(true)
 	enemy.reset_combat()
 	enemy.health = 40.0
 	enemy.dead = false

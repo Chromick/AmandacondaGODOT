@@ -231,4 +231,9 @@ func guard_state(when: String) -> void:
 	var e_names: Array = e_lib.get_animation_list()
 	print("ANIM_TEST clips_player=", names.size(), " ", names)
 	print("ANIM_TEST clips_enemy=", e_names.size(), " ", e_names)
-	check("Both libraries have expected clips", names.size() == 15 and e_names.size() == 8, "player=%d enemy=%d" % [names.size(), e_names.size()])
+	check("Both libraries have expected clips", names.size() == 16 and e_names.size() == 8, "player=%d enemy=%d" % [names.size(), e_names.size()])
+	check("Hadouken clip bound", names.has(&"hadouken"), "player clips=%d" % names.size())
+	var hadouken_anim: Animation = null
+	if names.has(&"hadouken"):
+		hadouken_anim = lib.get_animation(&"hadouken")
+	check("Hadouken clip is the 2.4 s cast", hadouken_anim != null and absf(hadouken_anim.length - 2.4) < 0.01, "len=%.2f" % (hadouken_anim.length if hadouken_anim != null else -1.0))

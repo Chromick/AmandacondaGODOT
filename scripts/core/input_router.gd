@@ -12,6 +12,7 @@ func _ready() -> void:
 	_ensure("jump", [KEY_SPACE])
 	_ensure("dodge", [KEY_CTRL, KEY_K])  # Ctrl is the primary roll key; K kept as an alias.
 	_ensure("block", [KEY_C])
+	_ensure("hadouken", [KEY_F])
 
 func _ensure(action: String, keys: Array = [], buttons: Array = [], mouse: Array = []) -> void:
 	if not InputMap.has_action(action):
