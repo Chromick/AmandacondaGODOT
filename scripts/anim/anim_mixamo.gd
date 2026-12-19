@@ -40,8 +40,12 @@ const TAKEOFF_TO := 0.30
 const AIR_FROM := 0.30
 const AIR_TO := 2.36666666666667
 # Fireball FBX: animation-only, same 65-bone Mixamo rig. Trim the cast to the
-# combat window so the animation and the player's HADOUKEN timer stay in sync.
+# combat window and play it 2x so the full animation is ~1.2 s. The projectile
+# spawns on the frame with the right arm fully forward (source 2.20 s -> 1.10 s).
 const HADOUKEN_LEN := 2.4
+const HADOUKEN_SPEED := 2.0
+const HADOUKEN_SPAWN_SOURCE := 2.20
+static var hadouken_spawn_time: float = HADOUKEN_SPAWN_SOURCE / HADOUKEN_SPEED
 
 const LOCOMOTION := "locomotion"
 const TAKEOFF_STATE := "takeoff"
@@ -61,7 +65,13 @@ static func build(target_skeleton: Skeleton3D, anim_player: AnimationPlayer, ani
 			push_error("AnimMixamo: cannot load " + String(SOURCE_CLIPS[clip_name]))
 			continue
 		_validate_bones(target_skeleton, anim, clip_name)
-		if clip_name == "roll_dodge":
+		if clip_name == "light_attack" or clip_name == "heavy_attack":
+			# Baked Hips XZ (light: a 7 cm sway that returns; heavy: 56 cm forward)
+			# makes the capsule slide and the mesh snap back when the clip ends.
+			# Keep both clips in place; the CharacterBody owns a small step-in.
+			var melee_xz := _strip_hips_xz(anim)
+			print("ANIM_MIXAMO %s root_motion XZ=%.3f (strip XZ, in-place)" % [clip_name, melee_xz])
+		elif clip_name == "roll_dodge":
 			# The Mixamo roll bakes root motion on the Hips. Keep the clip
 			# in place (XZ zeroed, Y kept) and let the CharacterBody own the
 			# translation during the roll, so the model cannot snap back when
@@ -89,14 +99,17 @@ static func build(target_skeleton: Skeleton3D, anim_player: AnimationPlayer, ani
 	# Aliases kept for the 13-clip library contract and the legacy state machine.
 	lib.add_animation(&"sprint", sources["run"].duplicate())
 	lib.add_animation(&"block", sources["idle"].duplicate())
-	# Hadouken: the supplied Fireball FBX (same rig, animation-only) trimmed to
-	# the 2.4 s cast window. It is added directly: no retarget, same bone names.
+	# Hadouken: the supplied Fireball FBX (same rig, animation-only), trimmed to
+	# 2.4 s and resampled 2x so the cast is ~1.2 s. The projectile spawns on the
+	# frame with the right arm fully forward (source 2.20 s -> 1.10 s).
 	var fireball := _load_clip("Player_Fireball.fbx")
 	if fireball != null:
 		_validate_bones(target_skeleton, fireball, "hadouken")
-		var hadouken := _trim(fireball, 0.0, HADOUKEN_LEN, Animation.LOOP_NONE)
+		var trimmed := _trim(fireball, 0.0, HADOUKEN_LEN, Animation.LOOP_NONE)
+		var hadouken := _resample(trimmed, HADOUKEN_SPEED)
 		lib.add_animation(&"hadouken", hadouken)
-		print("ANIM_MIXAMO hadouken tracks=", hadouken.get_track_count(), " len=", hadouken.length)
+		print("ANIM_MIXAMO hadouken tracks=", hadouken.get_track_count(), " len=", hadouken.length,
+			" speed=", HADOUKEN_SPEED, " spawn_t=", snappedf(hadouken_spawn_time, 0.001))
 	for alias in ["idle", "walk", "run", "sprint", "block"]:
 		var a: Animation = lib.get_animation(StringName(alias))
 		if a != null:
@@ -185,6 +198,21 @@ static func _trim(source: Animation, from: float, to: float, loop_mode: int) -> 
 			out.track_insert_key(track, clampf(t - from, 0.0, out.length), source.track_get_key_value(ti, ki))
 	return out
 
+
+# Compress every key time by 1/speed while keeping the key values, which is
+# exactly a 2x playback speed without relying on Animation.speed_scale (absent
+# in 4.7). Used for the Fireball cast so the spell and the projectile timer match.
+static func _resample(anim: Animation, speed: float) -> Animation:
+	var out := Animation.new()
+	out.length = maxf(0.001, anim.length / speed)
+	out.loop_mode = anim.loop_mode
+	for ti in range(anim.get_track_count()):
+		var track := out.add_track(anim.track_get_type(ti))
+		out.track_set_path(track, anim.track_get_path(ti))
+		for ki in range(anim.track_get_key_count(ti)):
+			var t: float = anim.track_get_key_time(ti, ki) / speed
+			out.track_insert_key(track, t, anim.track_get_key_value(ti, ki))
+	return out
 
 static func _total_tracks(lib: AnimationLibrary) -> int:
 	var n := 0

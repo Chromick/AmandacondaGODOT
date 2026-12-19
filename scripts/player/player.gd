@@ -36,6 +36,10 @@ var hit_applied: bool = false
 var dodge_direction := Vector3.ZERO
 var dodge_distance: float = 2.2
 var dodge_traveled: float = 0.0
+var step_in_distance: float = 0.0
+var step_in_dir := Vector3.ZERO
+var step_in_traveled: float = 0.0
+var step_in_window: float = 0.0
 
 var invuln_timer: float = 0.0
 var invuln_pending: float = 0.0
@@ -267,7 +271,11 @@ func _physics_process(delta: float) -> void:
 	else:
 		coyote_timer = maxf(0.0, coyote_timer - delta)
 
-	if state == State.DODGE:
+	if state == State.LIGHT or state == State.HEAVY:
+		# Committed step-in: the body owns the translation, the clip is in-place.
+		# It eases to a stop at ~0.6 m (light) / ~0.9 m (heavy) and never returns.
+		_step_in_physics(delta)
+	elif state == State.DODGE:
 		var ddir := dodge_direction if dodge_direction.length() > 0.1 else direction
 		var remaining := maxf(0.0, dodge_distance - dodge_traveled)
 		if remaining > 0.0:
@@ -361,7 +369,9 @@ func _physics_process(delta: float) -> void:
 	_update_arc(delta)
 	if state == State.HADOUKEN and not hadouken_spawned:
 		var elapsed := (attack_prep + attack_active + attack_recovery) - state_timer
-		if elapsed >= attack_prep:
+		# Spawn on the Fireball frame with the right arm fully forward (source
+		# 2.20 s played at 2x = 1.10 s), not at the start of the active window.
+		if elapsed >= AnimMixamo.hadouken_spawn_time:
 			_spawn_hadouken_projectile()
 			hadouken_spawned = true
 	move_and_slide()
@@ -483,7 +493,8 @@ func _anim_action_pending() -> bool:
 	if anim_tree == null:
 		return false
 	for cond in AnimSetup.CONDITIONS.values():
-		if bool(anim_tree.get("parameters/conditions/" + String(cond))):
+		var active: bool = anim_tree.get("parameters/conditions/" + String(cond))
+		if active:
 			return true
 	return false
 
@@ -521,6 +532,14 @@ func _try_block() -> void:
 	state_timer = 0.0
 	AnimSetup.start_action(anim_tree, "block")
 
+func _find_meshes(node: Node) -> Array:
+	var out: Array = []
+	if node is MeshInstance3D:
+		out.append(node)
+	for c in node.get_children():
+		out.append_array(_find_meshes(c))
+	return out
+
 func _attach_weapon() -> void:
 	var model_root: Node3D = $Model/Pose/Visual/PlayerModel
 	var skeleton := AnimSetup.find_skeleton(model_root)
@@ -537,21 +556,37 @@ func _attach_weapon() -> void:
 		return
 	var weapon_node: Node3D = packed.instantiate()
 	weapon_node.name = "KeyboardWeapon"
-	# Melee grip: the keyboard's long edge (local X) is held by the fingers and
-	# points along the hand's +Y; the large face lies in the hand's YZ plane.
-	# +90 deg about the hand's Z maps X->Y and Y->-X. Scale 0.25 -> ~25 cm blade.
-	weapon_node.rotation.z = PI * 0.5
-	weapon_node.scale = Vector3.ONE * 0.25
-	weapon_node.position = Vector3(-0.015, 0.0, 0.0)
+	# Grip: the hand closes on the keyboard's near short edge, the body extends
+	# forward along the fingers and the key face (+Y) turns up. The basis maps
+	# local X -> hand +Y (forward), local Y -> hand +X (up), local Z -> -hand Z
+	# (180 deg about the hand's (X+Y)/2 diagonal). Scale 0.28 -> ~0.49 m in
+	# world (the model root is 1.7568x), within the 45-55 cm target.
+	weapon_node.basis = Basis(Quaternion(Vector3(1.0, 1.0, 0.0).normalized(), PI))
+	weapon_node.scale = Vector3.ONE * 0.28
+	weapon_node.position = Vector3(0.0, 0.16, 0.0)
 	bone.add_child(weapon_node)
 	weapon_bone = bone
 	weapon = weapon_node
-	print("PLAYER_WEAPON attached bone=mixamorig_RightHand scale=0.25 mesh=", weapon_node.name)
+	# The basecolor is dark (mean ~60/255); a small emission from the same
+	# texture keeps the key legends readable in the night scene without flattening it.
+	for mi in _find_meshes(weapon_node):
+		if mi.mesh == null:
+			continue
+		for s in range(mi.mesh.get_surface_count()):
+			var mat: Material = mi.mesh.surface_get_material(s)
+			if mat is StandardMaterial3D:
+				var bm := mat as StandardMaterial3D
+				if bm.albedo_texture != null:
+					bm.emission_enabled = true
+					bm.emission_texture = bm.albedo_texture
+					bm.emission_energy_multiplier = 0.90
+					print("WEAPON_MAT type=", mat.get_class(), " emissive=", bm.emission_enabled, " energy=", bm.emission_energy_multiplier, " tex=", bm.albedo_texture != null)
+	print("PLAYER_WEAPON attached bone=mixamorig_RightHand scale=0.28 mesh=", weapon_node.name)
 
 func _build_arc() -> void:
 	arc_effect = Node3D.new()
 	arc_effect.name = "ArcEffect"
-	arc_effect.position = Vector3(0.0, 0.0, -1.1)
+	arc_effect.position = Vector3.ZERO
 	arc_effect.visible = false
 	$Model.add_child(arc_effect)
 	var mesh := _make_arc_mesh()
@@ -561,26 +596,24 @@ func _build_arc() -> void:
 	arc_material = StandardMaterial3D.new()
 	arc_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	arc_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	arc_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	arc_material.depth_draw = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	arc_material.blend_mode = BaseMaterial3D.BLEND_MODE_MIX
+	arc_material.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	arc_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	arc_material.albedo_color = Color.WHITE
-	arc_material.vertex_color_use_albedo = true
-	arc_material.vertex_color_light_emission = true
-	arc_material.emission_enabled = true
-	arc_material.emission = Color.WHITE
-	arc_material.emission_energy_multiplier = 2.0
+	# Vertex colors carry the RGB gradient; no white albedo/emission blowout.
+	arc_material.albedo_color = Color(1, 1, 1, 0.55)
+	arc_material.vertex_color_use_as_albedo = true
+	arc_material.emission_enabled = false
 	arc_mesh.material_override = arc_material
 	arc_effect.add_child(arc_mesh)
 
 func _make_arc_mesh() -> ArrayMesh:
-	# A 270-degree RGB tube around the player's forward: red -> green -> blue
-	# along the arc, additive/translucent, visible only in the melee active window.
-	var arc_segments := 48
-	var radial_segments := 8
-	var radius := 1.0
-	var tube := 0.045
-	var sweep := PI * 1.5
+	# A 135-degree RGB arc around the blade, ~0.42 m radius, translucent.
+	# The arc is re-oriented to the weapon each frame, so it follows the strike.
+	var arc_segments := 32
+	var radial_segments := 6
+	var radius := 0.42
+	var tube := 0.022
+	var sweep := PI * 0.75
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
@@ -678,6 +711,21 @@ func _update_arc(_delta: float) -> void:
 	arc_effect.visible = show
 	if not show:
 		return
+	# Aim the arc at the blade: local Y follows the weapon's long edge, so the
+	# RGB arc sweeps around the strike instead of floating around the body.
+	var blade := Vector3.ZERO
+	if weapon != null:
+		blade = weapon.global_basis.x
+	if blade.length() < 0.05:
+		blade = -model.global_basis.z
+	var y := blade.normalized()
+	var ref := Vector3.UP
+	if absf(y.dot(ref)) > 0.95:
+		ref = Vector3.FORWARD
+	var x := y.cross(ref).normalized()
+	var z := x.cross(y).normalized()
+	var origin := (weapon.global_position if weapon != null else global_position + Vector3(0.0, 1.2, -0.4)) + y * 0.10
+	arc_effect.global_transform = Transform3D(Basis(x, y, z), origin)
 	var scale := 1.25 if state == State.HEAVY else 1.0
 	var pulse := 1.0 + 0.06 * sin(float(Time.get_ticks_msec()) / 60.0)
 	arc_mesh.scale = Vector3.ONE * scale * pulse
@@ -700,7 +748,36 @@ func _try_attack(kind: String) -> void:
 	attack_damage = float(data.get("damage", 0.0))
 	hit_applied = false
 	attack_hitbox.monitoring = false
+	step_in_distance = float(balance.get("melee_step_in", {}).get(kind, 0.0))
+	step_in_dir = _flat_forward()
+	step_in_traveled = 0.0
+	step_in_window = attack_prep + attack_active
 	AnimSetup.start_action(anim_tree, kind)
+
+func _flat_forward() -> Vector3:
+	var yaw := model.rotation.y if model != null else 0.0
+	return Vector3(-sin(yaw), 0.0, -cos(yaw))
+
+func _step_in_physics(delta: float) -> void:
+	if step_in_distance <= 0.01:
+		velocity.x = 0.0
+		velocity.z = 0.0
+		return
+	var elapsed := (attack_prep + attack_active + attack_recovery) - state_timer
+	var progress := clampf(elapsed / maxf(0.01, step_in_window), 0.0, 1.0)
+	var eased := progress * progress * (3.0 - 2.0 * progress)
+	var target := step_in_distance * eased
+	var remaining := target - step_in_traveled
+	if remaining > 0.01:
+		# Cap the speed so the lunge is a controlled step, not a teleport.
+		var speed := minf(remaining / maxf(delta, 0.0001), 3.5)
+		velocity.x = step_in_dir.x * speed
+		velocity.z = step_in_dir.z * speed
+		step_in_traveled += speed * delta
+	else:
+		velocity.x = 0.0
+		velocity.z = 0.0
+		step_in_traveled = target
 
 func _try_dodge(direction: Vector3) -> void:
 	if state != State.IDLE:
@@ -739,6 +816,16 @@ func _try_dodge(direction: Vector3) -> void:
 func _end_state() -> void:
 	if state == State.LIGHT or state == State.HEAVY:
 		attack_hitbox.monitoring = false
+		# Leave the attack on the player's timer (the clips are in-place) and
+		# blend to locomotion, so the pose does not hold until the raw clip ends
+		# and snap back when it does.
+		if locked_target != null and is_instance_valid(locked_target) and lock_input.length() > 0.1:
+			AnimSetup.enter_lock_locomotion(anim_tree)
+			_apply_lock_blend()
+		else:
+			AnimSetup.enter_locomotion(anim_tree)
+		step_in_traveled = 0.0
+		step_in_distance = 0.0
 	elif state == State.DODGE:
 		is_invulnerable = false
 		invuln_timer = 0.0

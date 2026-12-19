@@ -32,13 +32,17 @@
       "damage": 28.0,
       "stamina_cost": 20.0
     },
+    "melee_step_in": {
+      "light": 0.6,
+      "heavy": 0.9
+    },
     "hadouken": {
-      "prep": 0.35,
-      "active": 0.45,
-      "recovery": 1.6,
+      "prep": 0.20,
+      "active": 1.00,
+      "recovery": 0.65,
       "damage": 22.0,
       "stamina_cost": 30.0,
-      "cooldown": 2.8
+      "cooldown": 2.2
     }
   },
   "enemy_test": {

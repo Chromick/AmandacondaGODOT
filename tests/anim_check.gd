@@ -236,4 +236,4 @@ func guard_state(when: String) -> void:
 	var hadouken_anim: Animation = null
 	if names.has(&"hadouken"):
 		hadouken_anim = lib.get_animation(&"hadouken")
-	check("Hadouken clip is the 2.4 s cast", hadouken_anim != null and absf(hadouken_anim.length - 2.4) < 0.01, "len=%.2f" % (hadouken_anim.length if hadouken_anim != null else -1.0))
+	check("Hadouken clip is the ~1.2 s cast", hadouken_anim != null and absf(hadouken_anim.length - 1.2) < 0.10, "len=%.2f" % (hadouken_anim.length if hadouken_anim != null else -1.0))

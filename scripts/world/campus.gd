@@ -41,6 +41,8 @@ var route_upper: Array[Vector3] = []
 func _ready() -> void:
 	if OS.get_cmdline_user_args().has("--campus-shots"):
 		_campus_shots()
+	if OS.get_cmdline_user_args().has("--weapon-shot"):
+		_weapon_shots()
 
 
 # Direct viewport captures for the campus review (no movie/ffmpeg).
@@ -93,6 +95,90 @@ func _campus_shots() -> void:
 		print("SHOTS saved ", s.path, " ok=", ok, " size=", img.get_size())
 	get_tree().quit()
 
+
+# Weapon grip review frames: idle and the heavy active window, no enemy/AI.
+func _weapon_shots() -> void:
+	await get_tree().process_frame
+	await get_tree().create_timer(1.0).timeout
+	var player: Node = get_node_or_null("Player")
+	if player == null:
+		push_error("SHOTS: player not found")
+		get_tree().quit(1)
+		return
+	var enemy: Node = get_node_or_null("TestTarget")
+	if enemy != null:
+		enemy.set_physics_process(false)
+		enemy.set_process(false)
+	player.set("block_held", false)
+	player.set("state", 0)  # IDLE
+	player.set("state_timer", 0.0)
+	player.reset_animation()
+	player.global_position = Vector3.ZERO
+	player.velocity = Vector3.ZERO
+	player.health = player.max_health
+	player.stamina = player.max_stamina
+	player.is_invulnerable = true
+	player.invuln_timer = 1000.0
+	# Three-quarter front view, close enough to read the keyboard in the right hand.
+	player.set("camera_yaw_target", PI * 0.5)
+	player.set("camera_pitch_target", 0.02)
+	player.set("camera_distance", 2.6)
+	var key_light := OmniLight3D.new()
+	key_light.name = "WeaponKeyLight"
+	key_light.position = Vector3(3.5, 4.0, -4.5)
+	key_light.light_color = Color(1.0, 0.9, 0.78)
+	key_light.light_energy = 6.0
+	key_light.omni_range = 24.0
+	key_light.shadow_enabled = false
+	add_child(key_light)
+	await get_tree().create_timer(1.5).timeout
+	print("WEAPON_SCREEN idle ", _project_weapon_bbox(player))
+	_capture_weapon("res://screenshots/weapon_idle.png")
+	var weapon: Node3D = player.get("weapon")
+	if weapon != null:
+		weapon.visible = false
+		await get_tree().create_timer(0.3).timeout
+		_capture_weapon("res://screenshots/weapon_idle_no.png")
+		weapon.visible = true
+	player._try_attack("heavy")
+	await get_tree().create_timer(0.75).timeout  # heavy active window: 0.60-0.85
+	print("WEAPON_SCREEN heavy ", _project_weapon_bbox(player))
+	_capture_weapon("res://screenshots/weapon_heavy.png")
+	if weapon != null:
+		weapon.visible = false
+		await get_tree().create_timer(0.3).timeout
+		_capture_weapon("res://screenshots/weapon_heavy_no.png")
+		weapon.visible = true
+	await get_tree().create_timer(1.2).timeout
+	get_tree().quit()
+
+func _project_weapon_bbox(player: Node) -> String:
+	var weapon: Node3D = player.get("weapon")
+	var mi := _find_mesh(weapon)
+	var cam := get_viewport().get_camera_3d()
+	if mi == null or mi.mesh == null or cam == null:
+		return "no mesh/cam"
+	var src := mi.mesh.get_aabb()
+	var pts: Array[Vector3] = []
+	for x in [src.position.x, src.end.x]:
+		for y in [src.position.y, src.end.y]:
+			for z in [src.position.z, src.end.z]:
+				pts.append(mi.global_transform * Vector3(x, y, z))
+	var mn := Vector2(1e9, 1e9)
+	var mx := Vector2(-1e9, -1e9)
+	for p in pts:
+		var s := cam.unproject_position(p)
+		mn = mn.min(s)
+		mx = mx.max(s)
+	return "rect=(" + str(mn.x) + "," + str(mn.y) + "," + str(mx.x - mn.x) + "," + str(mx.y - mn.y) + ") center=(" + str((mn + mx).x) + "," + str((mn + mx).y) + ")"
+
+func _capture_weapon(path: String) -> void:
+	var img: Image = get_viewport().get_texture().get_image()
+	if img == null:
+		push_error("SHOTS: no viewport image for " + path)
+		return
+	var ok: bool = img.save_png(path)
+	print("SHOTS saved ", path, " ok=", ok, " size=", img.get_size())
 
 func _enter_tree() -> void:
 	if _built:
@@ -465,28 +551,31 @@ func _build_environment() -> void:
 
 
 func _build_base() -> void:
-	# Large ground plane; all campus surfaces sit just above y=0.
-	_box("Ground", Vector3(140, 0.4, 140), Vector3(0, -0.2, -25), Vector3.ZERO, _gray(), world, true)
+	# Large ground plane; all campus surfaces sit just above y=0. The ground top
+	# is -0.02 so deck/patio/walkway (top 0.00) have a 20 mm separation and the
+	# decorative borders/tiles (top 0.02) never share a plane with the floor.
+	_box("Ground", Vector3(140, 0.4, 140), Vector3(0, -0.22, -25), Vector3.ZERO, _gray(), world, true)
 	# Entrance deck.
 	_box("Deck", Vector3(28, 0.06, 20), Vector3(0, -0.03, 2), Vector3.ZERO, _gray_light(), world, true)
-	_box("DeckBorderN", Vector3(28, 0.03, 0.4), Vector3(0, -0.015, -8.2), Vector3.ZERO, _black_tile(), world, true)
-	_box("DeckBorderS", Vector3(28, 0.03, 0.4), Vector3(0, -0.015, 12.2), Vector3.ZERO, _black_tile(), world, true)
-	_box("DeckBorderW", Vector3(0.4, 0.03, 20), Vector3(-14.2, -0.015, 2), Vector3.ZERO, _black_tile(), world, true)
-	_box("DeckBorderE", Vector3(0.4, 0.03, 20), Vector3(14.2, -0.015, 2), Vector3.ZERO, _black_tile(), world, true)
-	# Entry walkway between gate and patio.
-	_box("Walkway", Vector3(8, 0.06, 6), Vector3(0, -0.03, -11), Vector3.ZERO, _gray(), world, true)
-	_box("WalkwayBorderN", Vector3(8, 0.03, 0.3), Vector3(0, -0.015, -14.2), Vector3.ZERO, _black_tile(), world, true)
-	_box("WalkwayBorderS", Vector3(8, 0.03, 0.3), Vector3(0, -0.015, -7.8), Vector3.ZERO, _black_tile(), world, true)
+	_box("DeckBorderN", Vector3(28, 0.03, 0.4), Vector3(0, 0.005, -8.2), Vector3.ZERO, _black_tile(), world, true)
+	_box("DeckBorderS", Vector3(28, 0.03, 0.4), Vector3(0, 0.005, 12.2), Vector3.ZERO, _black_tile(), world, true)
+	_box("DeckBorderW", Vector3(0.4, 0.03, 20), Vector3(-14.2, 0.005, 2), Vector3.ZERO, _black_tile(), world, true)
+	_box("DeckBorderE", Vector3(0.4, 0.03, 20), Vector3(14.2, 0.005, 2), Vector3.ZERO, _black_tile(), world, true)
+	# Entry walkway between gate and patio: ends exactly at the patio edge (z=-12)
+	# so it cannot overlap the patio surface.
+	_box("Walkway", Vector3(8, 0.06, 4), Vector3(0, -0.03, -10), Vector3.ZERO, _gray(), world, true)
+	_box("WalkwayBorderN", Vector3(8, 0.03, 0.3), Vector3(0, 0.005, -12.2), Vector3.ZERO, _black_tile(), world, true)
+	_box("WalkwayBorderS", Vector3(8, 0.03, 0.3), Vector3(0, 0.005, -7.8), Vector3.ZERO, _black_tile(), world, true)
 	# Central patio.
 	_box("Patio", Vector3(28, 0.06, 24), Vector3(0, -0.03, -24), Vector3.ZERO, _gray_light(), world, true)
-	_box("PatioBorderN", Vector3(28, 0.03, 0.4), Vector3(0, -0.015, -36.2), Vector3.ZERO, _black_tile(), world, true)
-	_box("PatioBorderS", Vector3(28, 0.03, 0.4), Vector3(0, -0.015, -11.8), Vector3.ZERO, _black_tile(), world, true)
-	_box("PatioBorderW", Vector3(0.4, 0.03, 24), Vector3(-14.2, -0.015, -24), Vector3.ZERO, _black_tile(), world, true)
-	_box("PatioBorderE", Vector3(0.4, 0.03, 24), Vector3(14.2, -0.015, -24), Vector3.ZERO, _black_tile(), world, true)
-	# Black tile grid on the patio: a few strips, not a full texture.
-	_box("PatioTileN", Vector3(24, 0.02, 0.25), Vector3(0, -0.01, -24), Vector3.ZERO, _black_tile(), world, false)
+	_box("PatioBorderN", Vector3(28, 0.03, 0.4), Vector3(0, 0.005, -36.2), Vector3.ZERO, _black_tile(), world, true)
+	_box("PatioBorderS", Vector3(28, 0.03, 0.4), Vector3(0, 0.005, -11.8), Vector3.ZERO, _black_tile(), world, true)
+	_box("PatioBorderW", Vector3(0.4, 0.03, 24), Vector3(-14.2, 0.005, -24), Vector3.ZERO, _black_tile(), world, true)
+	_box("PatioBorderE", Vector3(0.4, 0.03, 24), Vector3(14.2, 0.005, -24), Vector3.ZERO, _black_tile(), world, true)
+	# Black tile grid on the patio: parallel strips only. The old cross strip was
+	# removed because it overlapped every X strip at the same Y (z-fighting).
 	for i in range(-5, 6):
-		_box("PatioTileX%02d" % i, Vector3(0.22, 0.02, 20), Vector3(i * 2.4, -0.01, -24), Vector3.ZERO, _black_tile(), world, false)
+		_box("PatioTileX%02d" % i, Vector3(0.22, 0.02, 20), Vector3(i * 2.4, 0.01, -24), Vector3.ZERO, _black_tile(), world, false)
 
 
 func _build_entrance() -> void:

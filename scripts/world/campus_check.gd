@@ -32,6 +32,53 @@ func _check(label: String, condition: bool, detail: String = "") -> void:
 		print("FAIL | ", label, " | ", detail)
 
 
+
+func _floor_node(name: String) -> Node:
+	return campus.get_node_or_null("CampusWorld/" + name)
+
+func _mesh_top(node: Node) -> float:
+	if node == null:
+		return NAN
+	for c in node.get_children():
+		if c is MeshInstance3D and (c as MeshInstance3D).mesh != null:
+			var mi := c as MeshInstance3D
+			var aabb := mi.mesh.get_aabb()
+			return (mi.global_transform * Vector3(0.0, aabb.end.y, 0.0)).y
+	return NAN
+
+func _mesh_aabb(node: Node) -> AABB:
+	if node == null:
+		return AABB()
+	for c in node.get_children():
+		if c is MeshInstance3D and (c as MeshInstance3D).mesh != null:
+			var mi := c as MeshInstance3D
+			var src := mi.mesh.get_aabb()
+			var xf := mi.global_transform
+			var corners := PackedVector3Array([
+				src.position,
+				Vector3(src.end.x, src.position.y, src.position.z),
+				Vector3(src.position.x, src.end.y, src.position.z),
+				Vector3(src.end.x, src.end.y, src.position.z),
+				Vector3(src.position.x, src.position.y, src.end.z),
+				Vector3(src.end.x, src.position.y, src.end.z),
+				Vector3(src.position.x, src.end.y, src.end.z),
+				Vector3(src.end.x, src.end.y, src.end.z),
+			])
+			var aabb := AABB(xf * corners[0], Vector3.ZERO)
+			for i in range(1, corners.size()):
+				aabb = aabb.expand(xf * corners[i])
+			return aabb
+	return AABB()
+
+func _xz_overlap(a: Node, b: Node) -> bool:
+	var ab := _mesh_aabb(a)
+	var bb := _mesh_aabb(b)
+	if ab.size.x <= 0.0 or bb.size.x <= 0.0:
+		return false
+	var eps := 0.001
+	return ab.position.x < bb.end.x - eps and bb.position.x < ab.end.x - eps \
+		and ab.position.z < bb.end.z - eps and bb.position.z < ab.end.z - eps
+
 func _run() -> void:
 	if campus == null or player == null or enemy == null:
 		_check("Campus nodes found", false, "campus=%s player=%s enemy=%s" % [campus, player, enemy])
@@ -45,6 +92,23 @@ func _run() -> void:
 	_check("Target in group", enemy.is_in_group("enemy"), "")
 	_check("Player on floor at spawn", player.is_on_floor(), "y=%.2f" % player.global_position.y)
 	_check("Target on floor at spawn", enemy.is_on_floor(), "y=%.2f" % enemy.global_position.y)
+
+	# Floor layers must not share a plane: the ground is 20 mm below the deck/
+	# patio/walkway, and the decorative borders/tiles sit another 20 mm above.
+	var ground_top := _mesh_top(_floor_node("Ground"))
+	var deck_top := _mesh_top(_floor_node("Deck"))
+	var patio_top := _mesh_top(_floor_node("Patio"))
+	var walk_top := _mesh_top(_floor_node("Walkway"))
+	var tile_top := _mesh_top(_floor_node("PatioTileX00"))
+	var border_top := _mesh_top(_floor_node("PatioBorderS"))
+	_check("Ground top is -0.02", is_equal_approx(ground_top, -0.02), "y=%.3f" % ground_top)
+	_check("Deck is 20 mm above ground", deck_top > ground_top + 0.01, "deck=%.3f ground=%.3f" % [deck_top, ground_top])
+	_check("Patio is 20 mm above ground", patio_top > ground_top + 0.01, "patio=%.3f ground=%.3f" % [patio_top, ground_top])
+	_check("Walkway is 20 mm above ground", walk_top > ground_top + 0.01, "walk=%.3f ground=%.3f" % [walk_top, ground_top])
+	_check("Patio tiles are 20 mm above patio", tile_top > patio_top + 0.01, "tile=%.3f patio=%.3f" % [tile_top, patio_top])
+	_check("Patio border is above walkway", border_top > walk_top + 0.01, "border=%.3f walk=%.3f" % [border_top, walk_top])
+	_check("No duplicate patio cross tile", _floor_node("PatioTileN") == null, "")
+	_check("Walkway does not overlap patio", not _xz_overlap(_floor_node("Patio"), _floor_node("Walkway")), "")
 
 	# The test target must chase the player around the real campus floor.
 	player.is_invulnerable = true

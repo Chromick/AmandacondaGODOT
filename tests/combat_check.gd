@@ -21,6 +21,7 @@ func _run() -> void:
 	await _test_movement()
 	await _test_weapon()
 	await _test_arc()
+	await _test_melee_step_in()
 	await _test_melee_anti_spam()
 	await _test_combat()
 	await _test_dodge()
@@ -141,11 +142,37 @@ func _test_weapon() -> void:
 		mat = mi.mesh.surface_get_material(0)
 	_check("Keyboard RGB texture kept", mat is BaseMaterial3D and (mat as BaseMaterial3D).albedo_texture != null, "mat=%s" % (mat.resource_path if mat != null else "none"))
 	_check("Keyboard under 30k tris", mi != null and _mesh_tris(mi) < 30000, "tris=%d" % _mesh_tris(mi))
-	_check("Keyboard scaled as weapon", player.weapon != null and is_equal_approx(player.weapon.scale.x, 0.25), "scale=%.2f" % (player.weapon.scale.x if player.weapon != null else -1.0))
+	_check("Keyboard scaled as weapon", player.weapon != null and is_equal_approx(player.weapon.scale.x, 0.28), "scale=%.2f" % (player.weapon.scale.x if player.weapon != null else -1.0))
+	if player.weapon != null:
+		_check("Keyboard world length ~0.49 m", absf(player.weapon.global_basis.x.length() - 0.49) < 0.05, "len=%.2f" % player.weapon.global_basis.x.length())
+		var key_up: Vector3 = player.weapon.global_basis.y.normalized()
+		var hand_x: Vector3 = player.weapon_bone.global_basis.x.normalized()
+		_check("Keyboard key face follows hand", absf(key_up.dot(hand_x) - 1.0) < 0.12, "dot=%.2f" % key_up.dot(hand_x))
+		_check("Keyboard length follows fingers", player.weapon_bone != null and player.weapon.global_basis.x.dot(player.weapon_bone.global_basis.y) > 0.8, "dot=%.2f" % player.weapon.global_basis.x.dot(player.weapon_bone.global_basis.y))
+		var kb_mesh := _find_mesh(player.weapon)
+		if kb_mesh != null and kb_mesh.mesh != null:
+			var src := kb_mesh.mesh.get_aabb()
+			var near_local := Vector3(src.position.x, (src.position.y + src.end.y) * 0.5, src.position.z)
+			var near_world: Vector3 = player.weapon.global_transform * near_local
+			_check("Keyboard near edge at hand", near_world.distance_to(player.weapon_bone.global_position) < 0.15, "dist=%.2f" % near_world.distance_to(player.weapon_bone.global_position))
 	if player.weapon_bone != null and player.weapon != null:
 		var d: float = player.weapon.global_position.distance_to(player.weapon_bone.global_position)
 		_check("Keyboard held at hand", d < 0.6, "dist=%.2f" % d)
 	_check("Keyboard visible in idle", player.weapon != null and player.weapon.visible, "visible=%s" % (player.weapon.visible if player.weapon != null else false))
+
+func _hips_xz_delta(clip: StringName) -> float:
+	var anim: Animation = player.anim_player.get_animation(clip)
+	if anim == null:
+		return -1.0
+	for t in range(anim.get_track_count()):
+		if anim.track_get_type(t) == 1 and str(anim.track_get_path(t)).contains("Hips"):
+			var n: int = anim.track_get_key_count(t)
+			if n == 0:
+				return -1.0
+			var a: Vector3 = anim.track_get_key_value(t, 0)
+			var b: Vector3 = anim.track_get_key_value(t, n - 1)
+			return Vector2(a.x, a.z).distance_to(Vector2(b.x, b.z))
+	return -1.0
 
 func _test_arc() -> void:
 	_reset_combat_state()
@@ -156,6 +183,15 @@ func _test_arc() -> void:
 	await get_tree().create_timer(0.45).timeout
 	_check("Light arc visible in active window", player.arc_effect != null and player.arc_effect.visible, "state=%d" % player.state)
 	_check("Arc mesh has RGB vertices", _arc_has_rgb(), "mesh=%s" % (player.arc_mesh.name if player.arc_mesh != null else "none"))
+	var amat: Material = player.arc_mesh.material_override if player.arc_mesh != null else null
+	var ok_mat := amat is StandardMaterial3D
+	if ok_mat:
+		var sm := amat as StandardMaterial3D
+		ok_mat = sm.blend_mode == BaseMaterial3D.BLEND_MODE_MIX and not sm.emission_enabled and sm.albedo_color.a < 0.9
+	_check("Arc is translucent RGB, not white additive", ok_mat, "mat=%s" % (amat.resource_path if amat != null else "none"))
+	if player.arc_mesh != null and player.arc_mesh.mesh != null:
+		var aabb: AABB = player.arc_mesh.mesh.get_aabb()
+		_check("Arc mesh is small (<1 m)", aabb.size.x < 1.0 and aabb.size.z < 1.0, "size=%s" % aabb.size)
 	await get_tree().create_timer(0.6).timeout
 	_check("Light arc hidden after active", player.arc_effect != null and not player.arc_effect.visible, "state=%d" % player.state)
 	player._try_attack("heavy")
@@ -163,6 +199,33 @@ func _test_arc() -> void:
 	_check("Heavy arc visible and larger", player.arc_effect != null and player.arc_effect.visible and player.arc_mesh != null and player.arc_mesh.scale.x > 1.1, "scale=%.2f" % (player.arc_mesh.scale.x if player.arc_mesh != null else -1.0))
 	await get_tree().create_timer(1.0).timeout
 	_check("Heavy arc hidden after active", player.arc_effect != null and not player.arc_effect.visible, "state=%d" % player.state)
+
+func _test_melee_step_in() -> void:
+	_reset_combat_state()
+	enemy.global_position = Vector3(0.0, 0.0, -3.0)
+	player.global_position = Vector3.ZERO
+	player.velocity = Vector3.ZERO
+	player.model.rotation.y = 0.0
+	var light_xz := _hips_xz_delta(&"light_attack")
+	var heavy_xz := _hips_xz_delta(&"heavy_attack")
+	_check("Light clip Hips XZ stripped", light_xz >= 0.0 and light_xz < 0.01, "xz=%.4f" % light_xz)
+	_check("Heavy clip Hips XZ stripped", heavy_xz >= 0.0 and heavy_xz < 0.01, "xz=%.4f" % heavy_xz)
+	player._try_attack("light")
+	var start: Vector3 = player.global_position
+	await get_tree().create_timer(0.45).timeout
+	var mid: Vector3 = player.global_position
+	await get_tree().create_timer(0.7).timeout
+	var end: Vector3 = player.global_position
+	var moved := start.z - end.z
+	_check("Light step-in ~0.6 m", absf(moved - 0.6) < 0.08, "moved=%.2f" % moved)
+	_check("Light step-in has no return", end.z <= mid.z + 0.02, "mid=%.2f end=%.2f" % [mid.z, end.z])
+	player._try_attack("heavy")
+	start = player.global_position
+	await get_tree().create_timer(1.9).timeout
+	end = player.global_position
+	moved = start.z - end.z
+	_check("Heavy step-in ~0.9 m", absf(moved - 0.9) < 0.12, "moved=%.2f" % moved)
+	_check("Heavy step-in has no return", end.z <= start.z + 0.02, "start=%.2f end=%.2f" % [start.z, end.z])
 
 func _test_melee_anti_spam() -> void:
 	_reset_combat_state()
@@ -259,11 +322,16 @@ func _test_hadouken() -> void:
 	await get_tree().create_timer(0.5).timeout
 	var e0: float = enemy.health
 	var st0: float = player.stamina
+	var ha: Animation = player.anim_player.get_animation(&"hadouken")
+	_check("Hadouken animation ~1.2 s", ha != null and is_equal_approx(ha.length, 1.2),
+			"len=%.2f" % (ha.length if ha != null else -1.0))
 	player._try_hadouken()
 	_check("Hadouken starts", player.state == 7, "state=%d" % player.state)
 	_check("Hadouken costs stamina", player.stamina < st0 - 25.0, "stam=%.1f -> %.1f" % [st0, player.stamina])
 	_check("Hadouken cooldown set", player.hadouken_cooldown_timer > 2.0, "cd=%.2f" % player.hadouken_cooldown_timer)
-	await get_tree().create_timer(0.42).timeout
+	await get_tree().create_timer(1.0).timeout
+	_check("Projectile waits for extended arms", player.last_projectile == null, "proj=%s" % player.last_projectile)
+	await get_tree().create_timer(0.15).timeout
 	_check("Hadouken projectile spawned", player.last_projectile != null and is_instance_valid(player.last_projectile), "proj=%s" % player.last_projectile)
 	if player.last_projectile != null and is_instance_valid(player.last_projectile):
 		_check("Projectile flies fast", player.last_projectile.velocity.length() > 15.0, "speed=%.1f" % player.last_projectile.velocity.length())
@@ -272,8 +340,11 @@ func _test_hadouken() -> void:
 	await get_tree().create_timer(1.2).timeout
 	_check("Hadouken hits enemy", enemy.health < e0 - 15.0, "enemy %.1f -> %.1f" % [e0, enemy.health])
 	_check("Hadouken damage is single hit", enemy.health < e0 - 18.0 and enemy.health > e0 - 30.0, "delta=%.1f" % (e0 - enemy.health))
-	await get_tree().create_timer(1.0).timeout
+	await get_tree().create_timer(0.5).timeout
 	_check("Hadouken cast ends", player.state == 0, "state=%d" % player.state)
+	# The real cooldown was checked above; force it so the anti-spam check does
+	# not outlast the 2.2 s cooldown inside this test.
+	player.hadouken_cooldown_timer = 1.0
 	var stamina_blocked: float = player.stamina
 	player._try_hadouken()
 	_check("Hadouken blocked by cooldown", player.state != 7 and is_equal_approx(player.stamina, stamina_blocked), "state=%d stam=%.1f" % [player.state, player.stamina])
