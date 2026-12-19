@@ -39,6 +39,11 @@ const TAKEOFF_FROM := 0.0
 const TAKEOFF_TO := 0.30
 const AIR_FROM := 0.30
 const AIR_TO := 2.36666666666667
+# Light attack re-time: the source 2.4 s clip has its windup at ~0.9 s, the
+# impact/extreme reach at ~1.3 s and a long slow tail. Map it to the 0.85 s
+# state (0.28 prep / 0.30 active / 0.27 recover) so the impact lands inside
+# the active window and the swing never freezes mid-state.
+const LIGHT_RETIME_OUT := 0.85
 # Fireball FBX: animation-only, same 65-bone Mixamo rig. Trim the cast to the
 # combat window and play it 2x so the full animation is ~1.2 s. The projectile
 # spawns on the frame with the right arm fully forward (source 2.20 s -> 1.10 s).
@@ -72,12 +77,15 @@ static func build(target_skeleton: Skeleton3D, anim_player: AnimationPlayer, ani
 			var melee_xz := _strip_hips_xz(anim)
 			print("ANIM_MIXAMO %s root_motion XZ=%.3f (strip XZ, in-place)" % [clip_name, melee_xz])
 		elif clip_name == "roll_dodge":
-			# The Mixamo roll bakes root motion on the Hips. Keep the clip
-			# in place (XZ zeroed, Y kept) and let the CharacterBody own the
-			# translation during the roll, so the model cannot snap back when
-			# the clip ends and locomotion starts.
-			roll_root_motion = _strip_hips_xz(anim)
-			print("ANIM_MIXAMO roll_dodge root_motion XZ=", roll_root_motion, " (strip XZ, keep Y)")
+					# The Mixamo roll bakes root motion on the Hips. Keep the clip
+					# in place (XZ zeroed, Y kept) and let the CharacterBody own the
+					# translation during the roll, so the model cannot snap back when
+					# the clip ends and locomotion starts.
+					roll_root_motion = _strip_hips_xz(anim)
+					print("ANIM_MIXAMO roll_dodge root_motion XZ=", roll_root_motion, " (strip XZ, keep Y)")
+		if clip_name == "light_attack":
+			anim = _retime_light(anim)
+			print("ANIM_MIXAMO light_attack re-timed len=", anim.length, " (0.28/0.30/0.27)")
 		# The jump source is consumed by the three state segments below and is
 		# not a separate library entry (keeps the 13-clip library contract).
 		if clip_name != "jump":
@@ -213,6 +221,40 @@ static func _resample(anim: Animation, speed: float) -> Animation:
 			var t: float = anim.track_get_key_time(ti, ki) / speed
 			out.track_insert_key(track, t, anim.track_get_key_value(ti, ki))
 	return out
+
+# Re-time every key of anim through piecewise source->output fractions.
+# Values (rotations/positions) are untouched; only the timing changes, so
+# the swing keeps its shape and the impact lands on the active window.
+static func _retime_light(anim: Animation) -> Animation:
+	var src_len := anim.length
+	if src_len <= 0.01:
+		return anim
+	var anchors := [
+		[0.0, 0.0],
+		[0.90 / src_len, 0.28 / LIGHT_RETIME_OUT],
+		[1.30 / src_len, 0.50 / LIGHT_RETIME_OUT],
+		[1.0, 1.0],
+	]
+	var out := Animation.new()
+	out.length = LIGHT_RETIME_OUT
+	out.loop_mode = anim.loop_mode
+	for ti in range(anim.get_track_count()):
+		var track := out.add_track(anim.track_get_type(ti))
+		out.track_set_path(track, anim.track_get_path(ti))
+		for ki in range(anim.track_get_key_count(ti)):
+			var t: float = anim.track_get_key_time(ti, ki) / src_len
+			out.track_insert_key(track, _map_time(t, anchors) * LIGHT_RETIME_OUT, anim.track_get_key_value(ti, ki))
+	return out
+
+static func _map_time(f: float, anchors: Array) -> float:
+	for i in range(anchors.size() - 1):
+		var f0: float = anchors[i][0]
+		var f1: float = anchors[i + 1][0]
+		if f <= f1 or i == anchors.size() - 2:
+			var span := maxf(0.0001, f1 - f0)
+			var local := clampf((f - f0) / span, 0.0, 1.0)
+			return lerpf(anchors[i][1], anchors[i + 1][1], local)
+	return float(anchors[-1][1])
 
 static func _total_tracks(lib: AnimationLibrary) -> int:
 	var n := 0

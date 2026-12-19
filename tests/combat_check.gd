@@ -20,6 +20,7 @@ func _ready() -> void:
 func _run() -> void:
 	await _test_movement()
 	await _test_weapon()
+	await _test_light_timing()
 	await _test_arc()
 	await _test_melee_step_in()
 	await _test_melee_anti_spam()
@@ -393,3 +394,108 @@ func _test_stamina_regen() -> void:
 	player._try_attack("heavy")
 	player._try_dodge(Vector3.FORWARD)
 	_check("No stamina: attacks/dodge blocked", player.state == 0 and player.stamina == 0.0, "state=%d stam=%.1f" % [player.state, player.stamina])
+
+
+func _test_light_timing() -> void:
+	_reset_combat_state()
+	var lib: AnimationLibrary = player.get("anim_player").get_animation_library(&"")
+	var light: Animation = lib.get_animation(&"light_attack")
+	_check("Light clip exists", light != null, "")
+	if light == null:
+		return
+	_check("Light clip duration is 0.85 s", absf(light.length - 0.85) < 0.02, "len=%.3f" % light.length)
+	_check("Light clip keeps full body tracks", light.get_track_count() == 53, "tracks=%d" % light.get_track_count())
+	var keys := 0
+	for t in range(light.get_track_count()):
+		keys += light.track_get_key_count(t)
+	_check("Light clip frame density (>1200 keys)", keys > 1200, "keys=%d" % keys)
+	var hips_xz := _track_xz_delta(light, "Hips")
+	_check("Light clip is in-place (Hips XZ ~0)", hips_xz < 0.01, "xz=%.4f" % hips_xz)
+	var prof := _profile_arm(light, "RightForeArm")
+	_check("Light impact inside active window", prof.peak_t >= 0.26 and prof.peak_t <= 0.60, "peak=%.3f (active 0.28-0.58)" % prof.peak_t)
+	_check("Light attack has no freeze (low window < 0.15 s)", prof.low_s < 0.15, "low=%.3f peak=%.1f rad/s" % [prof.low_s, prof.peak_speed])
+	_check("Light swing is one continuous pass", prof.peak_t > 0.20 and prof.peak_t < 0.75, "peak=%.3f" % prof.peak_t)
+	player._try_attack("light")
+	_check("Player light timings total 0.85 s", absf(player.attack_prep + player.attack_active + player.attack_recovery - 0.85) < 0.01,
+		"%.2f+%.2f+%.2f" % [player.attack_prep, player.attack_active, player.attack_recovery])
+	_check("Player active window covers impact", player.attack_prep <= prof.peak_t and prof.peak_t <= player.attack_prep + player.attack_active,
+		"peak=%.3f win=%.2f-%.2f" % [prof.peak_t, player.attack_prep, player.attack_prep + player.attack_active])
+	player.state = player.State.IDLE
+	player.state_timer = 0.0
+
+func _track_xz_delta(anim: Animation, bone: String) -> float:
+	for t in range(anim.get_track_count()):
+		if not str(anim.track_get_path(t)).contains(bone):
+			continue
+		var n := anim.track_get_key_count(t)
+		if n < 2:
+			return -1.0
+		var a: Variant = anim.track_get_key_value(t, 0)
+		var b: Variant = anim.track_get_key_value(t, n - 1)
+		if a is Vector3 and b is Vector3:
+			return Vector2((a as Vector3).x, (a as Vector3).z).distance_to(Vector2((b as Vector3).x, (b as Vector3).z))
+		if a is Transform3D and b is Transform3D:
+			return Vector2((a as Transform3D).origin.x, (a as Transform3D).origin.z).distance_to(Vector2((b as Transform3D).origin.x, (b as Transform3D).origin.z))
+	return -1.0
+
+func _profile_arm(anim: Animation, bone: String) -> Dictionary:
+	var t := -1
+	for i in range(anim.get_track_count()):
+		if str(anim.track_get_path(i)).contains(bone):
+			t = i
+			break
+	if t < 0:
+		return {"peak_t": -1.0, "peak_speed": 0.0, "low_s": 99.0}
+	var keys: Array = []
+	for k in range(anim.track_get_key_count(t)):
+		keys.append([anim.track_get_key_time(t, k), anim.track_get_key_value(t, k)])
+	var fps := 120.0
+	var steps := maxi(2, int(ceil(anim.length * fps)))
+	var prev: Variant = null
+	var speeds: Array[float] = []
+	for i in range(steps + 1):
+		var time := anim.length * float(i) / float(steps)
+		var v: Variant = _sample_keys(keys, time)
+		if prev != null and v != null:
+			var ang := 0.0
+			if prev is Quaternion and v is Quaternion:
+				ang = acos(clampf(absf((prev as Quaternion).dot(v as Quaternion)), -1.0, 1.0)) * 2.0
+			elif prev is Transform3D and v is Transform3D:
+				ang = acos(clampf(absf((prev as Transform3D).basis.get_rotation_quaternion().dot((v as Transform3D).basis.get_rotation_quaternion())), -1.0, 1.0)) * 2.0
+			speeds.append(ang * fps)
+		prev = v
+	var peak_i := 0
+	var longest := 0
+	var cur := 0
+	for i in range(speeds.size()):
+		if speeds[i] > speeds[peak_i]:
+			peak_i = i
+		if speeds[i] < 0.35:
+			cur += 1
+			longest = maxi(longest, cur)
+		else:
+			cur = 0
+	return {"peak_t": anim.length * float(peak_i) / float(speeds.size()), "peak_speed": speeds[peak_i], "low_s": float(longest) / fps}
+
+func _sample_keys(keys: Array, time: float) -> Variant:
+	if keys.is_empty():
+		return null
+	if time <= float(keys[0][0]):
+		return keys[0][1]
+	if time >= float(keys[-1][0]):
+		return keys[-1][1]
+	for i in range(keys.size() - 1):
+		var t0: float = keys[i][0]
+		var t1: float = keys[i + 1][0]
+		if time >= t0 and time <= t1:
+			var a: Variant = keys[i][1]
+			var b: Variant = keys[i + 1][1]
+			var f := (time - t0) / maxf(0.0001, t1 - t0)
+			if a is Quaternion and b is Quaternion:
+				return (a as Quaternion).slerp(b, f)
+			if a is Transform3D and b is Transform3D:
+				return Transform3D((a as Transform3D).basis.slerp((b as Transform3D).basis, f), (a as Transform3D).origin.lerp((b as Transform3D).origin, f))
+			if a is Vector3 and b is Vector3:
+				return (a as Vector3).lerp(b, f)
+			return b
+	return keys[-1][1]

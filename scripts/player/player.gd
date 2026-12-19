@@ -6,7 +6,14 @@ const AnimMixamo := preload("res://scripts/anim/anim_mixamo.gd")
 enum State { IDLE, LIGHT, HEAVY, DODGE, AIR, DEAD, BLOCK, HADOUKEN }
 
 @export var mouse_sensitivity := 0.0025
-@export var camera_distance: float = 4.5
+@export var camera_distance: float = 4.6
+@export var camera_lock_distance: float = 6.0
+@export var camera_fov: float = 58.0
+@export var camera_shoulder: float = 0.35
+@export var camera_lock_shoulder: float = 0.7
+@export var camera_lerp_rotation: float = 10.0
+@export var camera_lerp_follow: float = 14.0
+@export var camera_lerp_collision: float = 12.0
 @export var gravity := 18.0
 
 var camera_pivot: Node3D
@@ -55,8 +62,12 @@ var regen_delay: float = 0.8
 var stamina_delay: float = 0.0
 
 var camera: Camera3D
+var camera_distance_current := 4.6
 var camera_yaw_target: float = 0.0
 var camera_pitch_target: float = 0.0
+var faded_mesh: MeshInstance3D = null
+var faded_material: Material = null
+var faded_previous_override: Material = null
 var weapon_bone: BoneAttachment3D
 var weapon: Node3D
 var arc_effect: Node3D
@@ -111,6 +122,10 @@ func _ready() -> void:
 	_attach_weapon()
 	_build_arc()
 	camera = $CameraPivot/CameraPitch/Camera3D
+	camera.fov = camera_fov
+	camera.near = 0.05
+	camera.far = 200.0
+	camera_distance_current = camera_distance
 	camera_yaw_target = camera_pivot.rotation.y
 	camera_pitch_target = camera_pitch.rotation.x
 	if DisplayServer.get_name() != "headless":
@@ -390,29 +405,100 @@ func _physics_process(delta: float) -> void:
 func _update_camera(delta: float) -> void:
 	if camera == null or camera_pivot == null or camera_pitch == null:
 		return
-	camera_pivot.rotation.y = lerp_angle(camera_pivot.rotation.y, camera_yaw_target, 1.0 - exp(-14.0 * delta))
-	camera_pitch.rotation.x = lerp(camera_pitch.rotation.x, camera_pitch_target, 1.0 - exp(-18.0 * delta))
+	var locked := locked_target != null and is_instance_valid(locked_target)
+	if locked:
+		# Lock-on frames player + target: aim between them, farther back and
+		# offset to the side so the target is not hidden behind the player.
+		var focus := global_position.lerp(locked_target.global_position, 0.55)
+		focus.y = maxf(focus.y, global_position.y + 1.1)
+		var to_focus := focus - camera_pitch.global_position
+		camera_yaw_target = atan2(-to_focus.x, -to_focus.z)
+		camera_pitch_target = clampf(atan2(to_focus.y, Vector2(to_focus.x, to_focus.z).length()), -0.35, 0.6)
+	camera_pivot.rotation.y = lerp_angle(camera_pivot.rotation.y, camera_yaw_target, 1.0 - exp(-camera_lerp_rotation * delta))
+	camera_pitch.rotation.x = lerp(camera_pitch.rotation.x, camera_pitch_target, 1.0 - exp(-camera_lerp_rotation * delta))
 
-	# Smooth the camera rig behind the player so movement doesn't jitter the view.
+	# Smooth the rig behind the player so movement doesn't jitter the view.
 	var pivot_target := global_position + Vector3(0.0, 1.5, 0.0)
-	camera_pivot.global_position = camera_pivot.global_position.lerp(pivot_target, 1.0 - exp(-16.0 * delta))
+	camera_pivot.global_position = camera_pivot.global_position.lerp(pivot_target, 1.0 - exp(-camera_lerp_follow * delta))
 
-	# Pull the camera in if geometry (especially the floor) is between it and the pivot.
 	var pivot_pos := camera_pivot.global_position
-	var desired_world := camera_pitch.global_position + (camera_pitch.global_basis * Vector3(0.0, 0.4, camera_distance))
-	var dir := desired_world - pivot_pos
-	var query := PhysicsRayQueryParameters3D.create(pivot_pos, desired_world, 1, [self.get_rid()])
-	var hit := get_world_3d().direct_space_state.intersect_ray(query)
-	var safe_world := desired_world
+	var basis := camera_pitch.global_basis
+	var desired_dist := camera_lock_distance if locked else camera_distance
+	var shoulder := camera_lock_shoulder if locked else camera_shoulder
+	var desired_world := pivot_pos + basis * Vector3(shoulder, 0.4, desired_dist)
+
+	# Spring arm on the world layer (4). Pull in before a wall/ceiling and
+	# ease back out when the space opens; the player is excluded.
+	var query := PhysicsRayQueryParameters3D.create(pivot_pos, desired_world, 4, [self.get_rid()])
+	var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(query)
+	var allowed := desired_dist
 	if not hit.is_empty():
-		var hit_position: Vector3 = hit.get("position", pivot_pos)
-		var hit_normal: Vector3 = hit.get("normal", Vector3.ZERO)
-		safe_world = pivot_pos + dir * hit_position.distance_to(pivot_pos)
-		if hit_normal.y > 0.5:
-			safe_world.y = maxf(safe_world.y, hit_position.y + 0.35)
-	if safe_world.y < 0.35:
-		safe_world.y = 0.35
-	camera.position = camera_pitch.global_basis.inverse() * (safe_world - camera_pitch.global_position)
+		var hit_distance: float = (hit.position - pivot_pos).length()
+		allowed = minf(allowed, maxf(0.8, hit_distance - 0.05))
+	camera_distance_current = lerpf(camera_distance_current, allowed, 1.0 - exp(-camera_lerp_collision * delta))
+	var safe_world := pivot_pos + basis * Vector3(shoulder, 0.4, camera_distance_current)
+
+	# Snap if the smoothed position is still inside geometry (thin wall).
+	var q2 := PhysicsRayQueryParameters3D.create(pivot_pos, safe_world, 4, [self.get_rid()])
+	var h2: Dictionary = get_world_3d().direct_space_state.intersect_ray(q2)
+	if not h2.is_empty():
+		var d2: float = (h2.position - pivot_pos).length()
+		if d2 < camera_distance_current - 0.01:
+			camera_distance_current = maxf(0.8, d2 - 0.02)
+			safe_world = pivot_pos + basis * Vector3(shoulder, 0.4, camera_distance_current)
+	if safe_world.y < 0.45:
+		safe_world.y = 0.45
+	camera.position = basis.inverse() * (safe_world - pivot_pos)
+
+	# If something still sits between the camera and the player (low crate,
+	# prop), fade it instead of letting it cover the view.
+	var chest := global_position + Vector3(0.0, 1.0, 0.0)
+	var q3 := PhysicsRayQueryParameters3D.create(safe_world, chest, 4, [self.get_rid()])
+	var h3: Dictionary = get_world_3d().direct_space_state.intersect_ray(q3)
+	if h3.is_empty():
+		_restore_camera_fade()
+	else:
+		_fade_camera_occluder(h3.collider)
+
+func _fade_camera_occluder(collider: Node) -> void:
+	if collider == null:
+		return
+	var mi := _find_mesh_in(collider)
+	if mi == null or mi == faded_mesh:
+		return
+	_restore_camera_fade()
+	var mat := mi.material_override
+	if mat == null:
+		for s in range(mi.mesh.get_surface_count()):
+			var candidate := mi.mesh.surface_get_material(s)
+			if candidate is StandardMaterial3D:
+				mat = candidate
+				break
+	if mat is StandardMaterial3D:
+		faded_previous_override = mi.material_override
+		faded_material = (mat as StandardMaterial3D).duplicate()
+		var fm := faded_material as StandardMaterial3D
+		fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		fm.albedo_color = Color(fm.albedo_color.r, fm.albedo_color.g, fm.albedo_color.b, 0.35)
+		mi.material_override = faded_material
+		faded_mesh = mi
+
+func _restore_camera_fade() -> void:
+	if faded_mesh == null:
+		return
+	faded_mesh.material_override = faded_previous_override
+	faded_mesh = null
+	faded_material = null
+	faded_previous_override = null
+
+func _find_mesh_in(n: Node) -> MeshInstance3D:
+	if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
+		return n as MeshInstance3D
+	for c in n.get_children():
+		var m := _find_mesh_in(c)
+		if m != null:
+			return m
+	return null
 
 # Procedural airborne pose (no jump clip yet): forward lean + squash/stretch.
 # The Pose node is a child of Model, so the animation tree still drives the bones.
@@ -560,9 +646,11 @@ func _attach_weapon() -> void:
 	# forward along the fingers and the key face (+Y) turns up. The basis maps
 	# local X -> hand +Y (forward), local Y -> hand +X (up), local Z -> -hand Z
 	# (180 deg about the hand's (X+Y)/2 diagonal). Scale 0.28 -> ~0.49 m in
-	# world (the model root is 1.7568x), within the 45-55 cm target.
+	# world (the model root is 1.7568x); local Y is flattened to 0.40 of that,
+	# so the slab is ~49 cm long, ~17 cm wide and ~7 cm thick (was ~17.6 cm),
+	# with the grip/near edge still on the hand.
 	weapon_node.basis = Basis(Quaternion(Vector3(1.0, 1.0, 0.0).normalized(), PI))
-	weapon_node.scale = Vector3.ONE * 0.28
+	weapon_node.scale = Vector3(0.28, 0.28 * 0.40, 0.28)
 	weapon_node.position = Vector3(0.0, 0.16, 0.0)
 	bone.add_child(weapon_node)
 	weapon_bone = bone

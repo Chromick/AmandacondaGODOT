@@ -431,37 +431,78 @@ func _add_glb(path: PackedScene, ns: String, pos: Vector3, rot_y: float, scale: 
 		return null
 	var root: Node3D = path.instantiate()
 	root.name = ns
-	var aabb := _node_aabb(root)
-	if aabb.size == Vector3.ZERO:
-		aabb = AABB(Vector3.ZERO, Vector3.ONE)
-	var base_y := -aabb.position.y * scale
+	# The visual must use the same scale as its collision. Measure the combined
+	# mesh AABB first, then scale the root and lift it so the model bottom sits
+	# on pos.y. Collision shapes are children of the holder at the model base,
+	# so a planter/trunk can never float above the floor.
+	var local_aabb := _combined_aabb(root)
+	if local_aabb.size == Vector3.ZERO:
+		local_aabb = AABB(Vector3.ZERO, Vector3.ONE)
+	root.scale = Vector3.ONE * scale
+	root.position.y = -local_aabb.position.y * scale
+	var size := local_aabb.size * scale
+	var center := Vector3(local_aabb.position.x * scale, size.y * 0.5, local_aabb.position.z * scale)
 	var h := Node3D.new()
 	h.name = ns
-	h.position = Vector3(pos.x, pos.y + base_y, pos.z)
+	h.position = pos
 	h.rotation.y = rot_y
 	parent.add_child(h)
 	h.add_child(root)
 	_tris += _scene_tris(root)
 	if coll_mode == "box":
-		_add_box_body(h, ns + "_Body", aabb.size * scale)
-		# The box shape must sit at the model AABB center in holder space.
+		_add_box_body(h, ns + "_Body", size)
 		var body := h.get_node_or_null(ns + "_Body") as StaticBody3D
 		if body != null:
 			for c in body.get_children():
 				if c is CollisionShape3D:
-					(c as CollisionShape3D).position = aabb.get_center() * scale
+					(c as CollisionShape3D).position = center
 	elif coll_mode == "palm":
 		# Planter base + trunk; the fronds stay visual so players can walk under.
-		_add_box_body(h, ns + "_Planter", Vector3(0.95 * scale, 0.55 * scale, 0.95 * scale))
+		# The planter is the lower 55% of the model, with its bottom on the
+		# ground (holder local y=0), not on a floating slab.
+		var w := minf(size.x, size.z) * 0.95
+		var hgt := size.y * 0.55
+		_add_box_body(h, ns + "_Planter", Vector3(w, hgt, w))
 		var planter := h.get_node_or_null(ns + "_Planter") as StaticBody3D
 		if planter != null:
 			for c in planter.get_children():
 				if c is CollisionShape3D:
-					(c as CollisionShape3D).position = Vector3(0, 0.275 * scale, 0)
-		_cyl(ns + "_Trunk", 0.09 * scale, 2.2 * scale, Vector3(0, 1.1 * scale, 0),
+					(c as CollisionShape3D).position = Vector3(center.x, hgt * 0.5, center.z)
+		var trunk_h := size.y * 0.72
+		_cyl(ns + "_Trunk", 0.06 * scale, trunk_h, Vector3(center.x, 0.0, center.z),
 			Vector3.ZERO, _mat("trunk", Color(0.08, 0.06, 0.04), 0.9), h, true, 8)
 	return h
 
+# Combined local AABB of every mesh under n (n's own transform included).
+func _combined_aabb(n: Node) -> AABB:
+	return _collect_aabb(n, Transform3D.IDENTITY)
+
+func _collect_aabb(n: Node, parent_xf: Transform3D) -> AABB:
+	var xf: Transform3D = parent_xf * n.transform
+	var out := AABB()
+	var first := true
+	if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
+		var mi := n as MeshInstance3D
+		var src := mi.mesh.get_aabb()
+		var corners := PackedVector3Array([
+			src.position, Vector3(src.end.x, src.position.y, src.position.z),
+			Vector3(src.position.x, src.end.y, src.position.z), Vector3(src.end.x, src.end.y, src.position.z),
+			Vector3(src.position.x, src.position.y, src.end.z), Vector3(src.end.x, src.position.y, src.end.z),
+			Vector3(src.position.x, src.end.y, src.end.z), Vector3(src.end.x, src.end.y, src.end.z),
+		])
+		var a := AABB(xf * corners[0], Vector3.ZERO)
+		for i in range(1, corners.size()):
+			a = a.expand(xf * corners[i])
+		out = a
+		first = false
+	for c in n.get_children():
+		var sub := _collect_aabb(c, xf)
+		if first:
+			out = sub
+			first = false
+		else:
+			out = out.merge(sub)
+	return out
 
 func _label(ns: String, text: String, pos: Vector3, rot_y: float, font_size: int,
 		color: Color, parent: Node, billboard: bool = false) -> Label3D:

@@ -12,6 +12,7 @@
 [ext_resource type="PackedScene" path="res://tests/movement_screenshot.tscn" id="10_shot_check"]
 [ext_resource type="PackedScene" path="res://tests/bone_motion_check.tscn" id="11_bone_check"]
 [ext_resource type="PackedScene" path="res://tests/campus_check.tscn" id="12_campus_check"]
+[ext_resource type="PackedScene" path="res://tests/camera_check.tscn" id="13_camera_check"]
 
 [node name="Main" type="Node3D"]
 script = ExtResource("1_campus")
@@ -34,3 +35,4 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
 [node name="ShotCheck" parent="." instance=ExtResource("10_shot_check")]
 [node name="BoneMotionCheck" parent="." instance=ExtResource("11_bone_check")]
 [node name="CampusCheck" parent="." instance=ExtResource("12_campus_check")]
+[node name="CameraCheck" parent="." instance=ExtResource("13_camera_check")]

@@ -19,9 +19,9 @@
     "dodge_iframes_duration": 0.3,
     "dodge_cost": 25.0,
     "light_attack": {
-      "prep": 0.35,
-      "active": 0.15,
-      "recovery": 0.35,
+      "prep": 0.28,
+      "active": 0.30,
+      "recovery": 0.27,
       "damage": 12.0,
       "stamina_cost": 8.0
     },
