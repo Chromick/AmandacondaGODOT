@@ -118,14 +118,16 @@ func _run() -> void:
 	await _wait(0.6)
 	_check("Idle animation blend (~0) when standing", absf(player.locomotion_blend) < 0.25, "blend=%.2f" % player.locomotion_blend)
 
-	# Solid obstacle: the lamp posts now have collision cylinders; walk into one.
+	# Solid obstacle: a real lamp post (collision cylinder) on the patio edge.
 	_reset()
+	player.global_position = Vector3(-11.5, 0.05, -22.0)
+	player.velocity = Vector3.ZERO
 	await get_tree().create_timer(0.3).timeout
 	Input.action_press("move_left")
-	await _wait(1.6)
+	await _wait(1.2)
 	var lamp_pos: Vector3 = player.global_position
 	Input.action_release("move_left")
-	_check("Solid lamp post blocks movement", lamp_pos.x < -3.0 and lamp_pos.x > -4.8, "X=%.2f" % lamp_pos.x)
+	_check("Solid lamp post blocks movement", lamp_pos.x < -11.0 and lamp_pos.x > -13.0, "X=%.2f" % lamp_pos.x)
 	_check("Player contacts lamp post", player.is_on_wall(), "on_wall=%s" % str(player.is_on_wall()))
 
 	# Lock-on directional movement: A/D strafe (lateral), S back-pedals, always
