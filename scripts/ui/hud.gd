@@ -107,6 +107,9 @@ func _process(_delta: float) -> void:
 
 	if enemy != null and not _flag(enemy, "dead", false):
 		enemy_bar.visible = true
+		var boss_name: Variant = enemy.get("boss_name")
+		var enemy_name: Variant = enemy.get("enemy_name")
+		enemy_label.text = "BALARRALS" if boss_name != null else String(enemy_name if enemy_name != null else "TESTE")
 		var max_hp: float = maxf(_num(enemy, "max_health", 120.0), 1.0)
 		var hp: float = _num(enemy, "health", 0.0)
 		enemy_bar.max_value = max_hp

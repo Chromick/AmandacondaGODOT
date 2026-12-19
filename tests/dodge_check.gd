@@ -19,7 +19,7 @@ func _ready() -> void:
 	if main == null:
 		main = get_tree().current_scene
 	player = main.get_node_or_null("Player")
-	var enemy := main.get_node_or_null("TestTarget")
+	var enemy := main.get_node_or_null("Balarrals")
 	if enemy != null:
 		enemy.set_physics_process(false)
 		enemy.set_process(false)

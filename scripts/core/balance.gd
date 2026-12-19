@@ -18,3 +18,6 @@ func player() -> Dictionary:
 
 func enemy() -> Dictionary:
 	return data.get("enemy_test", {})
+
+func boss() -> Dictionary:
+	return data.get("boss", {})

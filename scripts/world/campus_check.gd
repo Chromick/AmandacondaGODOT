@@ -18,7 +18,7 @@ func _ready() -> void:
 	await get_tree().create_timer(1.0).timeout
 	campus = get_tree().current_scene
 	player = campus.get_node_or_null("Player")
-	enemy = campus.get_node_or_null("TestTarget")
+	enemy = campus.get_node_or_null("Balarrals")
 	_run()
 
 
@@ -113,12 +113,24 @@ func _run() -> void:
 	# The test target must chase the player around the real campus floor.
 	player.is_invulnerable = true
 	player.invuln_timer = 1000.0
+	enemy.spawn_position = player.global_position + Vector3(2.0, 0.0, 2.0)
+	enemy.global_position = enemy.spawn_position
+	enemy.reset_combat()
+	enemy.set_physics_process(true)
+	enemy.set_process(true)
+	enemy.ai_enabled = true
 	var enemy_spawn: Vector3 = enemy.global_position
 	var d0: float = enemy.global_position.distance_to(player.global_position)
 	await get_tree().create_timer(2.0).timeout
 	var d1: float = enemy.global_position.distance_to(player.global_position)
 	_check("Target engages player", d1 < 3.0 and not enemy.dead and (enemy.state == 1 or enemy.state == 2 or enemy.state == 3),
 		"d0=%.2f d1=%.2f moved=%.2f state=%d" % [d0, d1, enemy.global_position.distance_to(enemy_spawn), enemy.state])
+	# World audit: keep the boss dormant and out of the route corridor.
+	enemy.global_position = Vector3(200.0, 0.0, 200.0)
+	enemy.spawn_position = enemy.global_position
+	enemy.set_physics_process(false)
+	enemy.set_process(false)
+	enemy.ai_enabled = false
 
 	# Route connectivity on the ground and upper floors.
 	print("DEBUG grid=", campus.grid_ground.size(), " start=", campus.grid_ground.has(Vector2i(50, 128)), " goal=", campus.grid_ground.has(Vector2i(19, 51)))

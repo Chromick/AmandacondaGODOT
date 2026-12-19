@@ -74,7 +74,7 @@ func _run() -> void:
 		"hit=%s" % (hit.get("collider", "none") if not hit.is_empty() else "none"))
 
 	# Lock-on: camera must see both the player and the target.
-	var target: Node = get_tree().current_scene.get_node_or_null("TestTarget")
+	var target: Node = get_tree().current_scene.get_node_or_null("Balarrals")
 	if target != null:
 		target.set_physics_process(false)
 		target.global_position = Vector3(0.0, 0.0, -8.0)

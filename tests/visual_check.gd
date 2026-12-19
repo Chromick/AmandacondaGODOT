@@ -6,7 +6,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 	var main := get_tree().current_scene
 	var player = main.get_node("Player")
-	var enemy = main.get_node("TestTarget")
+	var enemy = main.get_node("Balarrals")
 	enemy.reset_combat()
 	player.global_position = Vector3(0, 0, 0)
 	player.velocity = Vector3.ZERO

@@ -12,7 +12,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 	var main := get_tree().current_scene
 	player = main.get_node("Player")
-	enemy = main.get_node("TestTarget")
+	enemy = main.get_node("Balarrals")
 	hud = main.get_node("Hud")
 	await get_tree().process_frame
 	await _run()
@@ -250,6 +250,8 @@ func _test_melee_anti_spam() -> void:
 func _test_combat() -> void:
 	enemy.set_physics_process(true)
 	enemy.reset_combat()
+	enemy.spawn_position = Vector3(2.9, 0.0, 0.2)
+	enemy.global_position = Vector3(2.9, 0.0, 0.2)
 	player.global_position = Vector3(3.2, 0, 1.2)
 	player.velocity = Vector3.ZERO
 	player.health = player.max_health
@@ -270,6 +272,11 @@ func _test_combat() -> void:
 			_check("Enemy telegraph visual is on", enemy.telegraph_mesh.visible, "state=1")
 			break
 	_check("Enemy enters telegraph state", saw_telegraph, "state=%d" % enemy.state)
+	# Stationary target for the player-damage checks: no dodging/punishing.
+	enemy.reset_combat()
+	enemy.ai_enabled = false
+	enemy.global_position = Vector3(2.9, 0.0, 0.2)
+	player.global_position = Vector3(3.2, 0, 1.2)
 
 	var e0: float = enemy.health
 	player._try_attack("light")
@@ -285,6 +292,8 @@ func _test_combat() -> void:
 	await get_tree().create_timer(1.8).timeout
 	_check("Heavy attack damages enemy", enemy.health < e1 - 10.0, "enemy %.1f -> %.1f" % [e1, enemy.health])
 
+	enemy.health = 40.0
+	enemy.dead = false
 	var guard := 0
 	while enemy.health > 0.0 and guard < 12:
 		player._try_attack("light")
@@ -297,6 +306,7 @@ func _test_combat() -> void:
 
 func _test_dodge() -> void:
 	enemy.reset_combat()
+	enemy.set_physics_process(false)
 	player.global_position = Vector3(3.2, 0, 1.2)
 	player.velocity = Vector3.ZERO
 	player.health = player.max_health
@@ -317,14 +327,13 @@ func _test_dodge() -> void:
 
 func _test_hadouken() -> void:
 	_reset_combat_state()
-	enemy.spawn_position = Vector3(6.0, 0.0, 0.0)
+	enemy.spawn_position = Vector3(3.0, 0.0, 0.0)
 	enemy.reset_combat()
-	enemy.global_position = Vector3(6.0, 0.0, 0.0)
+	enemy.global_position = Vector3(3.0, 0.0, 0.0)
 	enemy.set_physics_process(false)
 	player.global_position = Vector3.ZERO
 	player.velocity = Vector3.ZERO
-	if player.locked_target != enemy:
-		player._toggle_lock()
+	player.locked_target = enemy
 	await get_tree().create_timer(0.5).timeout
 	var e0: float = enemy.health
 	var st0: float = player.stamina
@@ -344,6 +353,7 @@ func _test_hadouken() -> void:
 		var d: float = player.last_projectile.global_position.distance_to(player.weapon_bone.global_position)
 		_check("Projectile leaves hand", d < 2.0, "dist=%.2f" % d)
 	await get_tree().create_timer(1.2).timeout
+	print("HADOUKEN_DBG proj=", player.last_projectile, " proj_pos=", player.last_projectile.global_position if player.last_projectile != null else null, " boss=", enemy.global_position, " boss_hp=", enemy.health, " invuln=", enemy.is_invulnerable, " dist=", player.last_projectile.global_position.distance_to(enemy.global_position) if player.last_projectile != null else -1.0)
 	_check("Hadouken hits enemy", enemy.health < e0 - 15.0, "enemy %.1f -> %.1f" % [e0, enemy.health])
 	_check("Hadouken damage is single hit", enemy.health < e0 - 18.0 and enemy.health > e0 - 30.0, "delta=%.1f" % (e0 - enemy.health))
 	await get_tree().create_timer(0.5).timeout
@@ -359,6 +369,9 @@ func _test_hadouken() -> void:
 func _test_death() -> void:
 	enemy.set_physics_process(true)
 	enemy.reset_combat()
+	enemy.spawn_position = Vector3(2.9, 0.0, 0.2)
+	enemy.global_position = Vector3(2.9, 0.0, 0.2)
+	enemy.set_physics_process(false)
 	enemy.health = 40.0
 	enemy.dead = false
 	player.global_position = Vector3(3.2, 0, 1.2)

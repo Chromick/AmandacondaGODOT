@@ -2,6 +2,7 @@ extends CharacterBody3D
 
 const AnimSetup := preload("res://scripts/anim/anim_setup.gd")
 const AnimMixamo := preload("res://scripts/anim/anim_mixamo.gd")
+const CombatFeel := preload("res://scripts/combat/combat_feel.gd")
 
 enum State { IDLE, LIGHT, HEAVY, DODGE, AIR, DEAD, BLOCK, HADOUKEN }
 
@@ -131,7 +132,6 @@ func _ready() -> void:
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	add_to_group("player")
-	attack_hitbox.body_entered.connect(_on_attack_hitbox_body)
 
 func _spawn_model(node_name: String, glb_path: String, scale_value: float) -> Node3D:
 	var packed: PackedScene = load(glb_path)
@@ -165,7 +165,6 @@ func _animations() -> void:
 	var model_root: Node3D = $Model/Pose/Visual/PlayerModel
 	var skeleton := AnimSetup.find_skeleton(model_root)
 	var mesh := AnimSetup.find_skinned_mesh(model_root)
-	print("PLAYER_ANIM model=", model_root, " skel=", skeleton, " bones=", skeleton.get_bone_count() if skeleton else -1, " mesh=", mesh, " skin=", mesh.get("skin") if mesh else null, " children=", model_root.get_children().map(func(n: Node) -> String: return String(n.name)), " visual_children=", model_root.get_parent().get_children().map(func(n: Node) -> String: return String(n.name)))
 	if skeleton == null:
 		push_error("PLAYER_ANIM: Skeleton3D not found under " + str(model_root.get_path()))
 		return
@@ -192,6 +191,8 @@ func _unhandled_input(event: InputEvent) -> void:
 func _toggle_lock() -> void:
 	if locked_target != null:
 		locked_target = null
+		lock_input = Vector2.ZERO
+		AnimSetup.enter_locomotion(anim_tree)
 		return
 	var best: Node3D = null
 	var best_sq := 30.0 * 30.0
@@ -209,6 +210,12 @@ func _physics_process(delta: float) -> void:
 		velocity.z = 0.0
 		velocity.y -= gravity * delta
 		move_and_slide()
+		return
+
+	CombatFeel.tick(delta)
+	if CombatFeel.frozen():
+		# Hit-stop: the duel freezes for 40-70 ms; the camera keeps its shake.
+		_update_camera(delta)
 		return
 
 	var was_airborne := not is_on_floor()
@@ -243,8 +250,11 @@ func _physics_process(delta: float) -> void:
 			input_dir = input_dir.move_toward(stick.normalized(), delta * 12.0)
 
 	if locked_target != null:
-		if not is_instance_valid(locked_target):
+		if not is_instance_valid(locked_target) or locked_target.get("dead") == true:
+			# Lock-on releases the moment the target dies (or is freed).
 			locked_target = null
+			lock_input = Vector2.ZERO
+			AnimSetup.enter_locomotion(anim_tree)
 		else:
 			var to_target := locked_target.global_position - global_position
 			var flat := Vector2(to_target.x, to_target.z)
@@ -345,23 +355,51 @@ func _physics_process(delta: float) -> void:
 		if elapsed >= attack_prep and elapsed < attack_prep + attack_active:
 			attack_hitbox.monitoring = true
 			if not hit_applied:
+				var hit_body: Node3D = null
 				for body in attack_hitbox.get_overlapping_bodies():
 					if body.is_in_group("enemy") and body.has_method("take_damage"):
-						body.take_damage(attack_damage)
-						hit_applied = true
+						hit_body = body
 						break
+				if hit_body == null:
+								# Fallback for enemies whose body shape is not reported by
+								# the area overlap (e.g. the boss capsule): use the same
+								# hitbox volume in local space so melee still lands.
+								for candidate in get_tree().get_nodes_in_group("enemy"):
+									if candidate.has_method("take_damage") and candidate.get("dead") != true:
+										var local := attack_hitbox.to_local(candidate.global_position)
+										if absf(local.z) <= 0.6 and absf(local.x) <= 0.6 and absf(local.y) <= 1.1:
+											hit_body = candidate
+											break
+				if hit_body != null:
+					hit_applied = true
+					# Melee feel: 60 ms hit-stop, RGB spark burst, tiny camera
+					# shake, then the damage (the enemy flinches/knocks back).
+					CombatFeel.hitstop(0.06)
+					CombatFeel.shake(0.05)
+					CombatFeel.spawn_sparks(hit_body.global_position + Vector3(0.0, 1.0, 0.0))
+					hit_body.take_damage(attack_damage)
 		else:
 			attack_hitbox.monitoring = false
 
-	if locked_target != null and is_instance_valid(locked_target):
+	var target_y_rot: float
+	var lerp_speed := 14.0
+	if state == State.DODGE and dodge_direction.length() > 0.1:
+		# Directional roll: the model faces the roll direction (lock-on A/D/S
+		# included) and returns to the target after the clip with a lerp, no snap.
+		target_y_rot = atan2(-dodge_direction.x, -dodge_direction.z)
+		lerp_speed = 18.0
+	elif locked_target != null and is_instance_valid(locked_target):
 		var to_target := locked_target.global_position - global_position
 		to_target.y = 0.0
 		if to_target.length() > 0.1:
-			var target_y_rot := atan2(-to_target.x, -to_target.z)
-			model.rotation.y = lerp_angle(model.rotation.y, target_y_rot, 1.0 - exp(-14.0 * delta))
+			target_y_rot = atan2(-to_target.x, -to_target.z)
+		else:
+			target_y_rot = model.rotation.y
 	elif direction.length() > 0.1:
-		var target_y_rot := atan2(-direction.x, -direction.z)
-		model.rotation.y = lerp_angle(model.rotation.y, target_y_rot, 1.0 - exp(-14.0 * delta))
+		target_y_rot = atan2(-direction.x, -direction.z)
+	else:
+		target_y_rot = model.rotation.y
+	model.rotation.y = lerp_angle(model.rotation.y, target_y_rot, 1.0 - exp(-lerp_speed * delta))
 
 	if state == State.IDLE and not jumped:
 		if Input.is_action_pressed("block") and not block_held:
@@ -449,6 +487,14 @@ func _update_camera(delta: float) -> void:
 	if safe_world.y < 0.45:
 		safe_world.y = 0.45
 	camera.position = basis.inverse() * (safe_world - pivot_pos)
+
+	# Camera shake from combat feel: a few centimetres of position plus a
+	# sub-degree rotation, decaying with the same timer as the hit-stop.
+	var shake_offset := CombatFeel.shake_offset()
+	if shake_offset != Vector3.ZERO:
+		camera.position += shake_offset
+		camera.rotation.x += randf_range(-0.0035, 0.0035)
+		camera.rotation.y += randf_range(-0.002, 0.002)
 
 	# If something still sits between the camera and the player (low crate,
 	# prop), fade it instead of letting it cover the view.
@@ -668,8 +714,6 @@ func _attach_weapon() -> void:
 					bm.emission_enabled = true
 					bm.emission_texture = bm.albedo_texture
 					bm.emission_energy_multiplier = 0.90
-					print("WEAPON_MAT type=", mat.get_class(), " emissive=", bm.emission_enabled, " energy=", bm.emission_energy_multiplier, " tex=", bm.albedo_texture != null)
-	print("PLAYER_WEAPON attached bone=mixamorig_RightHand scale=0.28 mesh=", weapon_node.name)
 
 func _build_arc() -> void:
 	arc_effect = Node3D.new()
@@ -763,7 +807,6 @@ func _try_hadouken() -> void:
 	hadouken_spawned = false
 	attack_hitbox.monitoring = false
 	AnimSetup.start_action(anim_tree, "hadouken")
-	print("HADOUKEN start stamina=", stamina, " cooldown=", hadouken_cooldown_timer, " len=", state_timer)
 
 func _spawn_hadouken_projectile() -> void:
 	var packed: PackedScene = load("res://scenes/combat/hadouken_projectile.tscn")
@@ -786,7 +829,6 @@ func _spawn_hadouken_projectile() -> void:
 	spawn += forward * 0.25
 	last_projectile = projectile
 	projectile.setup(spawn, forward * 20.0, attack_damage)
-	print("HADOUKEN projectile spawn=", spawn, " dir=", forward, " dmg=", attack_damage)
 
 func _update_arc(_delta: float) -> void:
 	if arc_effect == null or arc_mesh == null:
@@ -926,13 +968,6 @@ func _end_state() -> void:
 	hit_applied = false
 	dodge_direction = Vector3.ZERO
 
-func _on_attack_hitbox_body(body: Node3D) -> void:
-	if hit_applied:
-		return
-	if body.is_in_group("enemy") and body.has_method("take_damage"):
-		body.take_damage(attack_damage)
-		hit_applied = true
-
 func take_damage(amount: float) -> void:
 	if dead or is_invulnerable:
 		return
@@ -942,6 +977,8 @@ func take_damage(amount: float) -> void:
 		_die()
 	else:
 		AnimSetup.start_action(anim_tree, "hit")
+		CombatFeel.hitstop(0.06)
+		CombatFeel.shake(0.12)
 
 func _die() -> void:
 	if dead:

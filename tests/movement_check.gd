@@ -132,7 +132,7 @@ func _run() -> void:
 
 	# Lock-on directional movement: A/D strafe (lateral), S back-pedals, always
 	# facing the target. Validates the movement branch, not only the blend.
-	var enemy: Node3D = get_tree().current_scene.get_node_or_null("TestTarget")
+	var enemy: Node3D = get_tree().current_scene.get_node_or_null("Balarrals")
 	if enemy != null:
 		var saved_enemy_pos: Vector3 = enemy.global_position
 		enemy.global_position = Vector3(0, 0, -8)

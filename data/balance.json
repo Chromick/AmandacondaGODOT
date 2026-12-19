@@ -46,13 +46,34 @@
     }
   },
   "enemy_test": {
-    "max_health": 120,
-    "damage": 12.0,
-    "telegraph": 0.8,
-    "active": 0.25,
-    "recovery": 0.8,
-    "cooldown": 0.6,
-    "chase_speed": 2.2,
-    "attack_range": 2.2
+      "max_health": 120.0,
+      "damage": 12.0,
+      "telegraph": 0.8,
+      "active": 0.25,
+      "recovery": 0.8,
+      "cooldown": 0.6,
+      "chase_speed": 2.2,
+      "attack_range": 2.2
+    },
+    "boss": {
+      "name": "BALARRALS",
+      "max_health": 220.0,
+      "damage": { "light": 14.0, "heavy": 28.0, "fireball": 22.0 },
+      "decision_time": 0.55,
+      "speed": 1.3,
+      "ranges": { "light": 2.8, "heavy": 3.6, "fire": 14.0 },
+      "attacks": {
+        "light": { "prep": 0.12, "active": 0.08, "recovery": 0.22, "damage": 14.0, "stamina_cost": 8.0 },
+        "heavy": { "prep": 0.32, "active": 0.10, "recovery": 0.40, "damage": 28.0, "stamina_cost": 20.0 }
+      },
+      "retry": 1.2,
+      "fireball": { "cooldown": 2.2, "stamina_cost": 25.0, "damage": 22.0, "speed": 20.0, "spawn_time": 1.10 },
+      "dodge": { "stamina_cost": 20.0, "distance": 2.0, "iframes_start": 0.12, "iframes_duration": 0.30, "cooldown": 1.2 },
+      "taunt": { "stamina_cost": 10.0, "cooldown": 4.0, "duration": 1.6 },
+      "stamina": { "max": 100.0, "regen": 10.0, "regen_delay": 1.0 },
+      "punish": { "player_spam_window": 3.0, "player_spam_count": 3, "retreat_time": 0.8 },
+      "hit": { "flash_time": 0.12, "knockback_speed": 4.0, "knockback_time": 0.35, "hitstop": 0.06 },
+      "scale": 1.7568,
+      "spawn": [0.0, 0.0, -24.0]
+    }
   }
-}

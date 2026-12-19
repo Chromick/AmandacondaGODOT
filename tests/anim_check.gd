@@ -11,7 +11,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 	var main := get_tree().current_scene
 	player = main.get_node("Player")
-	enemy = main.get_node("TestTarget")
+	enemy = main.get_node("Balarrals")
 	enemy.reset_combat()
 	player.global_position = Vector3.ZERO
 	player.velocity = Vector3.ZERO
@@ -168,6 +168,9 @@ func _ready() -> void:
 	await get_tree().create_timer(2.8).timeout
 	check("Player roll/dodge -> locomotion", current_of(player) == "locomotion", current_of(player))
 
+	enemy.set_physics_process(true)
+	enemy.set_process(true)
+	enemy.ai_enabled = false
 	enemy.reset_combat()
 	enemy.take_damage(12.0)
 	await get_tree().create_timer(0.3).timeout
@@ -231,7 +234,7 @@ func guard_state(when: String) -> void:
 	var e_names: Array = e_lib.get_animation_list()
 	print("ANIM_TEST clips_player=", names.size(), " ", names)
 	print("ANIM_TEST clips_enemy=", e_names.size(), " ", e_names)
-	check("Both libraries have expected clips", names.size() == 16 and e_names.size() == 8, "player=%d enemy=%d" % [names.size(), e_names.size()])
+	check("Both libraries have expected clips", names.size() == 16 and e_names.size() == 18 and e_names.has(&"taunt"), "player=%d enemy=%d" % [names.size(), e_names.size()])
 	check("Hadouken clip bound", names.has(&"hadouken"), "player clips=%d" % names.size())
 	var hadouken_anim: Animation = null
 	if names.has(&"hadouken"):
