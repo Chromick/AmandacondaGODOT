@@ -72,7 +72,7 @@ func _animations() -> void:
 		return
 	anim_player = model_root.get_node("AnimationPlayer") as AnimationPlayer
 	anim_tree = model_root.get_node("AnimationTree") as AnimationTree
-	anim_playback = AnimSetup.build(skeleton, anim_player, anim_tree, "Chatana")
+	anim_playback = AnimSetup.build(skeleton, anim_player, anim_tree, "Chatana", false, false)
 	AnimSetup.bind_finished(anim_player, anim_tree, anim_playback)
 	AnimSetup.set_blend(anim_tree, 0.8)
 

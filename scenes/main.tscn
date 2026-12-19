@@ -10,6 +10,7 @@
 [ext_resource type="PackedScene" path="res://tests/anim_check.tscn" id="8_anim_check"]
 [ext_resource type="PackedScene" path="res://tests/movement_check.tscn" id="9_movement_check"]
 [ext_resource type="PackedScene" path="res://tests/movement_screenshot.tscn" id="10_shot_check"]
+[ext_resource type="PackedScene" path="res://tests/bone_motion_check.tscn" id="11_bone_check"]
 
 [sub_resource type="Environment" id="Environment_env"]
 background_mode = 3
@@ -132,3 +133,4 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
 [node name="AnimCheck" parent="." instance=ExtResource("8_anim_check")]
 [node name="MovementCheck" parent="." instance=ExtResource("9_movement_check")]
 [node name="ShotCheck" parent="." instance=ExtResource("10_shot_check")]
+[node name="BoneMotionCheck" parent="." instance=ExtResource("11_bone_check")]

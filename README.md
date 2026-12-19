@@ -91,12 +91,14 @@ Amandaconda continua sem mapeamento de ossos (Tripo).
 
 ## Verificação
 
-- Teste de movimento (headless): `... -- --movement-test` -> 17/17 PASS, 0
+- Teste de movimento (headless): `... -- --movement-test` -> 21/21 PASS, 0
   FAIL (andar, correr/stamina, pulo/pouso, rotação, câmera/colisão, blend de
-  animação no AnimationTree).
-- Teste de combate: `... -- --combat-test` -> 22/22 PASS, 0 FAIL. W_Z=-2.95,
+  animação no AnimationTree e strafe/backpedal no lock-on).
+- Teste de combate: `... -- --combat-test` -> 44/44 PASS, 0 FAIL. W_Z=-2.95,
   S_Z=0.05. Headless normal: exit 0, "Amandaconda — mundo carregado."
-- Teste de animações: `... -- --anim-test` -> 16/16 PASS, 0 FAIL.
+- Teste de animações: `... -- --anim-test` -> 40/40 PASS, 0 FAIL
+  (inclui rolamento no Ctrl, lock-on direcional A/D/S e pouso sem segundo pulo).
+- Teste de ossos (bone_motion_check): `-- --bone-test` -> 11/11 PASS.
 - Screenshots de validação: `screenshots/etapa1_walk.png`,
   `etapa1_run.png`, `etapa1_jump.png`, `etapa1_land.png` e `etapa1_hero.png`,
   gerados do jogo rodando com `--write-movie` + `--screenshot-test` e

@@ -1,8 +1,9 @@
 extends CharacterBody3D
 
 const AnimSetup := preload("res://scripts/anim/anim_setup.gd")
+const AnimMixamo := preload("res://scripts/anim/anim_mixamo.gd")
 
-enum State { IDLE, LIGHT, HEAVY, DODGE, AIR, DEAD }
+enum State { IDLE, LIGHT, HEAVY, DODGE, AIR, DEAD, BLOCK }
 
 @export var mouse_sensitivity := 0.0025
 @export var camera_distance: float = 4.5
@@ -17,6 +18,7 @@ var anim_player: AnimationPlayer
 var anim_playback: AnimationNodeStateMachinePlayback
 
 var locked_target: Node3D
+var lock_input := Vector2.ZERO  # x = right (-1..1), y = forward (-1 back..1), target space
 var checkpoint_position := Vector3.ZERO
 
 var health: float
@@ -32,6 +34,8 @@ var attack_recovery: float = 0.0
 var attack_damage: float = 0.0
 var hit_applied: bool = false
 var dodge_direction := Vector3.ZERO
+var dodge_distance: float = 2.2
+var dodge_traveled: float = 0.0
 
 var invuln_timer: float = 0.0
 var invuln_pending: float = 0.0
@@ -58,6 +62,8 @@ var jump_buffer_timer: float = 0.0
 var locomotion_blend: float = 0.0
 var pose: Node3D
 var squash_timer: float = 0.0
+var block_held: bool = false
+var takeoff_timer: float = 0.0
 
 func _ready() -> void:
 	camera_pivot = $CameraPivot
@@ -70,7 +76,7 @@ func _ready() -> void:
 	$Model/Visual.reparent(pose)
 	attack_hitbox = $Model/AttackHitbox
 	await get_tree().process_frame
-	_spawn_model("PlayerModel", "res://assets/models/Player_hoodie_old.glb", 1.7568)
+	_spawn_model("PlayerModel", "res://assets/characters/player_mixamo/Player_TPose.fbx", 1.7568)
 	_animations()
 	balance = Balance.player()
 	max_health = float(balance.get("max_health", 100.0))
@@ -103,6 +109,12 @@ func _spawn_model(node_name: String, glb_path: String, scale_value: float) -> No
 	root.name = node_name
 	root.rotation.y = PI
 	root.scale = Vector3.ONE * scale_value
+	# The Mixamo FBX ships its own AnimationPlayer (rest pose). Remove it so the
+	# direct-bound library/state machine built by AnimMixamo is the only one.
+	for child in root.get_children():
+		if child is AnimationPlayer or child is AnimationTree:
+			root.remove_child(child)
+			child.queue_free()
 	$Model/Pose/Visual.add_child(root)
 	var anim_player := AnimationPlayer.new()
 	anim_player.name = "AnimationPlayer"
@@ -126,8 +138,8 @@ func _animations() -> void:
 		return
 	anim_player = model_root.get_node("AnimationPlayer") as AnimationPlayer
 	anim_tree = model_root.get_node("AnimationTree") as AnimationTree
-	anim_playback = AnimSetup.build(skeleton, anim_player, anim_tree, "Player")
-	AnimSetup.bind_finished(anim_player, anim_tree, anim_playback, func() -> bool: return not is_on_floor() and (state == State.IDLE or state == State.AIR))
+	anim_playback = AnimMixamo.build(skeleton, anim_player, anim_tree, "Player")
+	AnimSetup.bind_finished(anim_player, anim_tree, anim_playback, _resolve_anim_state)
 
 func reset_animation() -> void:
 	AnimSetup.reset_animation(anim_tree, anim_playback)
@@ -212,6 +224,14 @@ func _physics_process(delta: float) -> void:
 	if direction.length() > 1.0:
 		direction = direction.normalized()
 
+	# Lock-on intent in the target's space (x = right, y = forward). The camera
+	# faces the target while locked, so the raw stick/key direction is the intent.
+	lock_input = Vector2(input_dir.x, input_dir.y)
+	if lock_input.length() > 1.0:
+		lock_input = lock_input.normalized()
+	if locked_target == null or not is_instance_valid(locked_target):
+		lock_input = Vector2.ZERO
+
 	# Gravity. Falling uses a stronger multiplier for a snappier descent.
 	if is_on_floor():
 		if velocity.y < 0.0:
@@ -233,14 +253,36 @@ func _physics_process(delta: float) -> void:
 
 	if state == State.DODGE:
 		var ddir := dodge_direction if dodge_direction.length() > 0.1 else direction
-		velocity.x = ddir.x * dodge_speed
-		velocity.z = ddir.z * dodge_speed
+		var remaining := maxf(0.0, dodge_distance - dodge_traveled)
+		if remaining > 0.0:
+			var step := minf(remaining, dodge_speed * delta)
+			dodge_traveled += step
+			velocity.x = ddir.x * (step / delta)
+			velocity.z = ddir.z * (step / delta)
+		else:
+			velocity.x = 0.0
+			velocity.z = 0.0
 	elif state == State.AIR:
 		# Keep momentum when there is no input; steer while airborne.
 		if direction.length() > 0.1:
 			var air_speed := run_speed if (Input.is_action_pressed("sprint") and stamina > 0.1) else walk_speed
 			velocity.x = direction.x * air_speed
 			velocity.z = direction.z * air_speed
+	elif locked_target != null and is_instance_valid(locked_target) and lock_input.length() > 0.1:
+		# Lock-on strafe: move in the target's space, always facing the target.
+		var lock_sprinting := Input.is_action_pressed("sprint") and stamina > 0.1 and lock_input.y > -0.2
+		var speed := run_speed if lock_sprinting else walk_speed
+		if lock_input.y < -0.2:
+			speed = walk_speed  # back-pedal is a walk, never a run
+		var to_lock := locked_target.global_position - global_position
+		to_lock.y = 0.0
+		var lock_yaw := atan2(-to_lock.x, -to_lock.z)
+		var lock_facing := Vector3(-sin(lock_yaw), 0.0, -cos(lock_yaw))
+		var lock_right := Vector3(-lock_facing.z, 0.0, lock_facing.x)
+		var world := lock_facing * (lock_input.y * speed) + lock_right * (lock_input.x * speed)
+		velocity.x = world.x
+		velocity.z = world.z
+		_update_stamina(delta, lock_sprinting)
 	else:
 		var sprinting := Input.is_action_pressed("sprint") and direction.length() > 0.1 and stamina > 0.1
 		_update_stamina(delta, sprinting)
@@ -256,7 +298,8 @@ func _physics_process(delta: float) -> void:
 		state = State.AIR
 		state_timer = 0.0
 		jumped = true
-		AnimSetup.enter_air(anim_tree)
+		takeoff_timer = AnimSetup.TAKEOFF_LEN
+		AnimSetup.enter_takeoff(anim_tree)
 
 	if state == State.LIGHT or state == State.HEAVY:
 		var elapsed := (attack_prep + attack_active + attack_recovery) - state_timer
@@ -282,12 +325,19 @@ func _physics_process(delta: float) -> void:
 		model.rotation.y = lerp_angle(model.rotation.y, target_y_rot, 1.0 - exp(-14.0 * delta))
 
 	if state == State.IDLE and not jumped:
-		if Input.is_action_just_pressed("attack_light"):
+		if Input.is_action_pressed("block") and not block_held:
+			_try_block()
+		elif Input.is_action_just_pressed("attack_light"):
 			_try_attack("light")
 		elif Input.is_action_just_pressed("attack_heavy"):
 			_try_attack("heavy")
 		elif Input.is_action_just_pressed("dodge"):
 			_try_dodge(direction)
+	if block_held and not Input.is_action_pressed("block"):
+		block_held = false
+		state = State.IDLE
+		state_timer = 0.0
+		AnimSetup.enter_locomotion(anim_tree)
 
 	_update_locomotion(delta, Vector2(velocity.x, velocity.z).length())
 	move_and_slide()
@@ -295,6 +345,13 @@ func _physics_process(delta: float) -> void:
 		_land()
 	if is_on_floor() and velocity.y < 0.0:
 		velocity.y = 0.0
+
+	# Jump: takeoff clip for TAKEOFF_LEN, then the airborne loop. Landing has no
+	# clip: _land() returns straight to locomotion/idle (or the lock blend).
+	if state == State.AIR and takeoff_timer > 0.0:
+		takeoff_timer = maxf(0.0, takeoff_timer - delta)
+		if takeoff_timer <= 0.0 and AnimSetup.current_state(anim_playback) == &"takeoff":
+			AnimSetup.enter_air(anim_tree)
 
 func _update_camera(delta: float) -> void:
 	if camera == null or camera_pivot == null or camera_pitch == null:
@@ -351,23 +408,70 @@ func _process(delta: float) -> void:
 	pose.rotation.x = lerp_angle(pose.rotation.x, target_lean, 1.0 - exp(-10.0 * delta))
 
 func _land() -> void:
+	# Single landing pattern: no landing clip and no hold. Return straight to
+	# locomotion (or the lock-on blend when moving) so the landing pose cannot
+	# bounce or retrigger a jump.
 	state = State.IDLE
 	state_timer = 0.0
 	squash_timer = 0.18
 	velocity.y = 0.0
-	AnimSetup.enter_locomotion(anim_tree)
+	if locked_target != null and is_instance_valid(locked_target) and lock_input.length() > 0.1:
+		AnimSetup.enter_lock_locomotion(anim_tree)
+		_apply_lock_blend()
+	else:
+		AnimSetup.enter_locomotion(anim_tree)
+
+func _resolve_anim_state() -> StringName:
+	if not is_on_floor():
+		return &"air"
+	if locked_target != null and is_instance_valid(locked_target) and lock_input.length() > 0.1:
+		return &"lock_locomotion"
+	return &"locomotion"
 
 func _update_locomotion(delta: float, planar_speed: float) -> void:
 	if anim_tree == null:
 		return
+	if state != State.IDLE:
+		return
+	# Never override an action/air that is already playing (take_damage starts
+	# "hit" while the player state is still IDLE).
+	var current := AnimSetup.current_state(anim_playback)
+	if current in AnimSetup.ALL_ACTION_STATES or current == &"air" or current == &"takeoff":
+		return
+	if _anim_action_pending():
+		return
+	if locked_target != null and is_instance_valid(locked_target) and lock_input.length() > 0.1:
+		# Lock-on: 2D directional blend (strafe left/right, walk back, walk/run).
+		AnimSetup.enter_lock_locomotion(anim_tree)
+		_apply_lock_blend()
+		return
+	AnimSetup.enter_locomotion(anim_tree)
 	var target := 0.0
-	if state == State.IDLE or state == State.AIR:
-		if planar_speed > run_speed * 0.85:
-			target = 2.0
-		elif planar_speed > walk_speed * 0.5:
-			target = 1.0
+	# The 9-clip Mixamo set has no distinct sprint clip: sprint uses run (2.0).
+	if planar_speed > run_speed * 0.85:
+		target = 2.0
+	elif planar_speed > walk_speed * 0.5:
+		target = 1.0
 	locomotion_blend = lerpf(locomotion_blend, target, 1.0 - exp(-12.0 * delta))
 	AnimSetup.set_locomotion(anim_tree, locomotion_blend)
+
+func _anim_action_pending() -> bool:
+	if anim_tree == null:
+		return false
+	for cond in AnimSetup.CONDITIONS.values():
+		if bool(anim_tree.get("parameters/conditions/" + String(cond))):
+			return true
+	return false
+
+func _apply_lock_blend() -> void:
+	if anim_tree == null:
+		return
+	var sprinting := Input.is_action_pressed("sprint") and stamina > 0.1 and lock_input.y > -0.2
+	# y: 0 = run forward, 0.5 = walk forward, 1 = walk back.
+	var y := 0.0 if sprinting else 0.5
+	if lock_input.y < -0.2:
+		y = 1.0
+	anim_tree.set("parameters/lock_locomotion/blend_position", Vector2(clampf(lock_input.x, -1.0, 1.0), y))
 
 func _update_stamina(delta: float, sprinting: bool) -> void:
 	if state != State.IDLE:
@@ -381,9 +485,22 @@ func _update_stamina(delta: float, sprinting: bool) -> void:
 		if stamina_delay <= 0.0 and stamina < max_stamina:
 			stamina = minf(max_stamina, stamina + float(balance.get("stamina_regen", 12.0)) * delta)
 
+func _try_block() -> void:
+	if state != State.IDLE:
+		return
+	var cost := float(balance.get("block_cost", 10.0))
+	if stamina < cost:
+		return
+	stamina -= cost
+	block_held = true
+	state = State.BLOCK
+	state_timer = 0.0
+	AnimSetup.start_action(anim_tree, "block")
+
 func _try_attack(kind: String) -> void:
 	if state != State.IDLE:
 		return
+	block_held = false
 	var key := "light_attack" if kind == "light" else "heavy_attack"
 	var data: Dictionary = balance.get(key, {})
 	var cost := float(data.get("stamina_cost", 0.0))
@@ -403,6 +520,7 @@ func _try_attack(kind: String) -> void:
 func _try_dodge(direction: Vector3) -> void:
 	if state != State.IDLE:
 		return
+	block_held = false
 	var cost := float(balance.get("dodge_cost", 25.0))
 	if stamina < cost:
 		return
@@ -412,12 +530,21 @@ func _try_dodge(direction: Vector3) -> void:
 		if locked_target != null and is_instance_valid(locked_target):
 			var away := global_position - locked_target.global_position
 			away.y = 0.0
-			dir = away.normalized()
-		else:
-			dir = -Vector3(-sin(camera_pivot.rotation.y), 0.0, -cos(camera_pivot.rotation.y))
+			if away.length() > 0.1:
+				dir = away.normalized()
+	if dir.length() < 0.1:
+		# No input: dodge in the direction the character is facing.
+		dir = Vector3(-sin(model.rotation.y), 0.0, -cos(model.rotation.y))
 	dodge_direction = dir.normalized()
+	# The roll clip owns the timing: the body must travel the clip's root-motion
+	# distance over the clip's duration, not a hardcoded 0.45 s / 7 m/s.
+	var roll_anim: Animation = anim_player.get_animation(&"roll_dodge") if anim_player != null else null
+	var roll_duration := roll_anim.length if roll_anim != null else float(balance.get("dodge_duration", 2.3667))
+	dodge_distance = AnimMixamo.roll_root_motion if AnimMixamo.roll_root_motion > 0.1 else float(balance.get("dodge_distance", 2.2))
+	dodge_speed = dodge_distance / roll_duration
+	dodge_traveled = 0.0
 	state = State.DODGE
-	state_timer = float(balance.get("dodge_duration", 0.45))
+	state_timer = roll_duration
 	invuln_pending = float(balance.get("dodge_iframes_start", 0.12))
 	is_invulnerable = false
 	invuln_timer = 0.0
@@ -431,6 +558,7 @@ func _end_state() -> void:
 		is_invulnerable = false
 		invuln_timer = 0.0
 		invuln_pending = 0.0
+		dodge_traveled = 0.0
 	state = State.IDLE
 	state_timer = 0.0
 	hit_applied = false

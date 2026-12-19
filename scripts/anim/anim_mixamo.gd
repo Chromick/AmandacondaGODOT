@@ -1,0 +1,207 @@
+class_name AnimMixamo
+extends RefCounted
+
+# Direct Mixamo binding for the player.
+#
+# The 9 clips in assets/characters/player_mixamo/ were exported with the same
+# Mixamo rig as Player_TPose.fbx (65 bones, track paths "Skeleton3D:mixamorig_*").
+# They are therefore added to the target AnimationLibrary unchanged: no BoneMap,
+# no SkeletonProfile, no retarget math, no manual track copying. The only
+# manipulation is trimming the jump clip into takeoff/air/land segments so the
+# existing 0.30 s / 0.40 s state timers stay seamless (same bones, same values).
+const CLIP_DIR := "res://assets/characters/player_mixamo/"
+
+# Net XZ displacement of the original roll hips (root motion), measured before
+# the XZ strip. The body uses this distance so the capsule travels the same
+# path the baked clip used, without the visual snap at the clip's end.
+static var roll_root_motion: float = 0.0
+
+const SOURCE_CLIPS := {
+	"idle": "Player_Idle.fbx",
+	"walk": "Player_Walk.fbx",
+	"run": "Player_Run.fbx",
+	"light_attack": "Player_LightAttack.fbx",
+	"heavy_attack": "Player_HeavyAttack.fbx",
+	"roll_dodge": "Player_Roll.fbx",
+	"jump": "Player_Jump.fbx",
+	"hit_reaction": "Player_Hit.fbx",
+	"death": "Player_Death.fbx",
+	# Lock-on directional variants (same Mixamo rig, rifle-hold upper body).
+	"strafe_left": "Player_StrafeLeft.fbx",
+	"strafe_right": "Player_StrafeRight.fbx",
+	"walk_back": "Player_WalkBack.fbx",
+}
+
+# Jump segments (source times, seconds). Takeoff ends where air starts; the
+# airborne clip loops. There is no landing clip: _land() returns straight to
+# locomotion/idle so the landing pose cannot bounce or retrigger a jump.
+const TAKEOFF_FROM := 0.0
+const TAKEOFF_TO := 0.30
+const AIR_FROM := 0.30
+const AIR_TO := 2.36666666666667
+
+const LOCOMOTION := "locomotion"
+const TAKEOFF_STATE := "takeoff"
+const AIR_STATE := "air"
+const DEATH_STATE := "death"
+
+
+static func build(target_skeleton: Skeleton3D, anim_player: AnimationPlayer, anim_tree: AnimationTree, label: String) -> AnimationNodeStateMachinePlayback:
+	if target_skeleton == null or anim_player == null or anim_tree == null:
+		push_error("AnimMixamo: null skeleton/anim_player/anim_tree")
+		return null
+	var lib := _library(anim_player)
+	var sources := {}
+	for clip_name in SOURCE_CLIPS:
+		var anim := _load_clip(String(SOURCE_CLIPS[clip_name]))
+		if anim == null:
+			push_error("AnimMixamo: cannot load " + String(SOURCE_CLIPS[clip_name]))
+			continue
+		_validate_bones(target_skeleton, anim, clip_name)
+		if clip_name == "roll_dodge":
+			# The Mixamo roll bakes root motion on the Hips. Keep the clip
+			# in place (XZ zeroed, Y kept) and let the CharacterBody own the
+			# translation during the roll, so the model cannot snap back when
+			# the clip ends and locomotion starts.
+			roll_root_motion = _strip_hips_xz(anim)
+			print("ANIM_MIXAMO roll_dodge root_motion XZ=", roll_root_motion, " (strip XZ, keep Y)")
+		# The jump source is consumed by the three state segments below and is
+		# not a separate library entry (keeps the 13-clip library contract).
+		if clip_name != "jump":
+			lib.add_animation(StringName(clip_name), anim.duplicate())
+		sources[clip_name] = anim
+	if not sources.has("jump"):
+		push_error("AnimMixamo: jump clip missing, cannot build states")
+		return null
+	# The jump source is used for the two airborne segments; it is not a separate
+	# library entry (the state machine uses jump_takeoff/jump_air).
+	var takeoff := _trim(sources["jump"], TAKEOFF_FROM, TAKEOFF_TO, Animation.LOOP_NONE)
+	var air := _trim(sources["jump"], AIR_FROM, AIR_TO, Animation.LOOP_LINEAR)
+	lib.add_animation(&"jump_takeoff", takeoff)
+	lib.add_animation(&"jump_air", air)
+	# Lock-on directional loops; they run in the 2D blend space, not the 1D one.
+	for loop_name in ["strafe_left", "strafe_right", "walk_back"]:
+		lib.add_animation(StringName(loop_name), sources[loop_name].duplicate())
+		lib.get_animation(StringName(loop_name)).loop_mode = Animation.LOOP_LINEAR
+	# Aliases kept for the 13-clip library contract and the legacy state machine.
+	lib.add_animation(&"sprint", sources["run"].duplicate())
+	lib.add_animation(&"block", sources["idle"].duplicate())
+	for alias in ["idle", "walk", "run", "sprint", "block"]:
+		var a: Animation = lib.get_animation(StringName(alias))
+		if a != null:
+			a.loop_mode = Animation.LOOP_LINEAR
+	var playback := _finish(anim_player, anim_tree, label)
+	if playback == null:
+		return null
+	print("ANIM_MIXAMO ok chars=%s bones=%d clips=%d tracks=%d" % [
+		label,
+		target_skeleton.get_bone_count(),
+		lib.get_animation_list().size(),
+		_total_tracks(lib)
+	])
+	return playback
+
+
+static func _library(anim_player: AnimationPlayer) -> AnimationLibrary:
+	if not anim_player.has_animation_library(&""):
+		anim_player.add_animation_library(&"", AnimationLibrary.new())
+	return anim_player.get_animation_library(&"")
+
+
+static func _load_clip(file_name: String) -> Animation:
+	var packed: PackedScene = load(CLIP_DIR + file_name)
+	if packed == null:
+		push_error("AnimMixamo: cannot load " + file_name)
+		return null
+	var root: Node = packed.instantiate()
+	var ap := root.get_node_or_null("AnimationPlayer") as AnimationPlayer
+	var anim: Animation = null
+	if ap != null and ap.get_animation_list().size() > 0:
+		anim = ap.get_animation(ap.get_animation_list()[0])
+	root.queue_free()
+	if anim == null:
+		push_error("AnimMixamo: no animation in " + file_name)
+		return null
+	return anim.duplicate()
+
+# Remove the baked XZ root motion from the roll's Hips translation track,
+# keeping Y (the crouch/stand height) so the pose still reads correctly.
+# Returns the net XZ distance the original clip travelled (for the body).
+static func _strip_hips_xz(anim: Animation) -> float:
+	var track := -1
+	for t in range(anim.get_track_count()):
+		var path := str(anim.track_get_path(t))
+		if anim.track_get_type(t) == 1 and path.contains("Hips"):
+			track = t
+			break
+	if track < 0:
+		push_warning("AnimMixamo: roll clip has no Hips translation track")
+		return 0.0
+	var n := anim.track_get_key_count(track)
+	if n == 0:
+		return 0.0
+	var first: Vector3 = anim.track_get_key_value(track, 0)
+	var last: Vector3 = anim.track_get_key_value(track, n - 1)
+	var distance := Vector2(first.x, first.z).distance_to(Vector2(last.x, last.z))
+	for k in range(n):
+		var v: Vector3 = anim.track_get_key_value(track, k)
+		anim.track_set_key_value(track, k, Vector3(0.0, v.y, 0.0))
+	return distance
+
+static func _validate_bones(target_skeleton: Skeleton3D, anim: Animation, label: String) -> void:
+	var missing := {}
+	for t in range(anim.get_track_count()):
+		var path := str(anim.track_get_path(t))
+		var c := path.find(":")
+		var bone := path.substr(c + 1) if c >= 0 else path
+		if target_skeleton.find_bone(bone) < 0:
+			missing[bone] = true
+	if not missing.is_empty():
+		push_error("AnimMixamo: clip '%s' has %d bones absent from target: %s" % [label, missing.size(), str(missing.keys().slice(0, 8))])
+
+
+static func _trim(source: Animation, from: float, to: float, loop_mode: int) -> Animation:
+	var out := Animation.new()
+	out.length = maxf(0.001, to - from)
+	out.loop_mode = loop_mode
+	for ti in source.get_track_count():
+		var track := out.add_track(source.track_get_type(ti))
+		out.track_set_path(track, source.track_get_path(ti))
+		for ki in source.track_get_key_count(ti):
+			var t: float = source.track_get_key_time(ti, ki)
+			if t < from - 0.0001 or t > to + 0.0001:
+				continue
+			out.track_insert_key(track, clampf(t - from, 0.0, out.length), source.track_get_key_value(ti, ki))
+	return out
+
+
+static func _total_tracks(lib: AnimationLibrary) -> int:
+	var n := 0
+	for name in lib.get_animation_list():
+		n += lib.get_animation(name).get_track_count()
+	return n
+
+
+static func _finish(anim_player: AnimationPlayer, anim_tree: AnimationTree, label: String) -> AnimationNodeStateMachinePlayback:
+	# Reuse the project's full state machine: it expects the clip names
+	# (idle/walk/run/sprint, jump_takeoff/air, roll_dodge, light/heavy/block/
+	# hit/death) plus the lock-on directional blend (strafe_left/strafe_right/
+	# walk_back) and the takeoff/air conditions. No land state: landing goes
+	# straight back to locomotion.
+	var state_machine := AnimSetup._build_state_machine(true, false)
+	anim_player.root_node = NodePath("..")
+	anim_tree.root_node = NodePath("..")
+	anim_tree.tree_root = state_machine
+	anim_tree.anim_player = anim_tree.get_path_to(anim_player)
+	anim_tree.active = true
+	var playback: AnimationNodeStateMachinePlayback = anim_tree.get("parameters/playback")
+	if playback == null:
+		push_error("AnimMixamo: playback null for " + label)
+		return null
+	for clip_name in ["idle", "walk", "run", "sprint", "jump_takeoff", "jump_air", "roll_dodge", "light_attack", "heavy_attack", "block", "hit_reaction", "death", "strafe_left", "strafe_right", "walk_back"]:
+		if not anim_player.get_animation_library(&"").has_animation(StringName(clip_name)):
+			push_error("AnimMixamo: clip '%s' missing after bind" % clip_name)
+	playback.travel(LOCOMOTION)
+	anim_tree.set("parameters/locomotion/blend_position", 0.0)
+	print("ANIM_MIXAMO sm chars=%s transitions=%d" % [label, state_machine.get_transition_count()])
+	return playback

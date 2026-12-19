@@ -24,6 +24,12 @@ func _ready() -> void:
 	await get_tree().create_timer(0.3).timeout
 	guard_state("after initial 0.3s")
 	check("Player starts in locomotion", current_of(player) == "locomotion", current_of(player))
+	var dodge_events := InputMap.action_get_events("dodge")
+	var has_ctrl := false
+	for ev in dodge_events:
+		if ev is InputEventKey and ev.physical_keycode == KEY_CTRL:
+			has_ctrl = true
+	check("Roll is bound to Ctrl (primary)", has_ctrl, "dodge events=%d" % dodge_events.size())
 	player._try_attack("light")
 	await get_tree().create_timer(0.3).timeout
 	check("Player light transition", current_of(player) == "light", current_of(player))
@@ -40,24 +46,35 @@ func _ready() -> void:
 	player._try_dodge(Vector3.FORWARD)
 	await get_tree().create_timer(0.3).timeout
 	check("Player dodge transition", current_of(player) == "dodge", current_of(player))
-	await get_tree().create_timer(2.6).timeout
+	# Keep the test target from landing a hit during the long animation wait.
+	await get_tree().create_timer(0.5).timeout
+	player.is_invulnerable = true
+	player.invuln_timer = 1000.0
+	await get_tree().create_timer(1.0).timeout
+	player.is_invulnerable = true
+	player.invuln_timer = 1000.0
+	await get_tree().create_timer(1.1).timeout
 	check("Player dodge -> locomotion", current_of(player) == "locomotion", current_of(player))
 
+	player.is_invulnerable = false
+	player.invuln_timer = 0.0
 	player.take_damage(12.0)
 	await get_tree().create_timer(0.3).timeout
 	check("Player hit transition", current_of(player) == "hit", current_of(player))
 	await get_tree().create_timer(0.9).timeout
 	check("Player hit -> locomotion", current_of(player) == "locomotion", current_of(player))
 
-	# Etapa 2: jump -> air state, procedural lean/squash, landing -> locomotion.
+	# Etapa 2/3: jump -> takeoff clip, air loop, and a direct return to locomotion
+	# (no landing clip: landing must not bounce or retrigger a jump).
 	player.global_position = Vector3.ZERO
 	player.velocity = Vector3.ZERO
 	player.is_invulnerable = true
 	player.invuln_timer = 1000.0
 	Input.action_press("jump")
 	await get_tree().create_timer(0.2).timeout
+	check("Player jump -> takeoff animation", current_of(player) == "takeoff", current_of(player))
+	await get_tree().create_timer(0.35).timeout
 	check("Player jump -> air animation", current_of(player) == "air", current_of(player))
-	await get_tree().create_timer(0.25).timeout
 	check("Player airborne pose leans/scales", not player.is_on_floor() and (absf(player.pose.rotation.x) > 0.02 or absf(player.pose.scale.y - 1.0) > 0.001), "rot=%.2f scale_y=%.3f" % [player.pose.rotation.x, player.pose.scale.y])
 	Input.action_release("jump")
 	var landed := false
@@ -70,9 +87,79 @@ func _ready() -> void:
 	if landed:
 		await get_tree().create_timer(0.05).timeout
 		check("Player landing squash", player.squash_timer > 0.0 or player.pose.scale.y < 0.99, "squash_timer=%.2f scale_y=%.3f" % [player.squash_timer, player.pose.scale.y])
-		await get_tree().create_timer(0.45).timeout
-		check("Player land -> locomotion animation", current_of(player) == "locomotion", current_of(player))
+		await get_tree().create_timer(0.50).timeout
+		check("Player land -> locomotion directly (no land clip)", current_of(player) == "locomotion", current_of(player))
 		check("Player squash recovers", absf(player.pose.scale.y - 1.0) < 0.05, "scale_y=%.3f" % player.pose.scale.y)
+		# No landing bounce: with no new jump input the player must stay on the floor.
+		await get_tree().create_timer(0.5).timeout
+		check("No landing bounce / no auto jump", player.is_on_floor() and player.state == player.State.IDLE, "on_floor=%s state=%d" % [str(player.is_on_floor()), player.state])
+		check("Player has no jump_land clip", not player.get("anim_player").get_animation_library(&"").has_animation(&"jump_land"), "land clip removed")
+
+	# Lock-on directional: A/D strafe with lateral clips, S walks back, always
+	# facing the target; without lock-on the free movement stays 1D.
+	enemy.global_position = Vector3(0, 0, -8)
+	enemy.set_physics_process(false)
+	player.global_position = Vector3.ZERO
+	player.velocity = Vector3.ZERO
+	player.is_invulnerable = true
+	player.invuln_timer = 1000.0
+	player._toggle_lock()
+	await get_tree().create_timer(0.8).timeout
+	check("Lock-on acquires target", player.locked_target == enemy, str(player.locked_target))
+	var target_yaw := atan2(-(enemy.global_position.x - player.global_position.x), -(enemy.global_position.z - player.global_position.z))
+	check("Lock-on faces target", absf(wrapf(player.model.rotation.y - target_yaw, -PI, PI)) < 0.4, "rot=%.2f yaw=%.2f" % [player.model.rotation.y, target_yaw])
+
+	Input.action_press("move_left")
+	await get_tree().create_timer(0.9).timeout
+	var left_blend: Vector2 = player.anim_tree.get("parameters/lock_locomotion/blend_position")
+	var left_x: float = player.global_position.x
+	check("A plays lock-on directional state", current_of(player) == "lock_locomotion", str(current_of(player)))
+	check("A blends strafe left (x<0)", left_blend.x < -0.5, "x=%.2f y=%.2f" % [left_blend.x, left_blend.y])
+	check("A moves left relative to target", left_x < -0.6, "x=%.2f" % left_x)
+	Input.action_release("move_left")
+	await get_tree().create_timer(0.3).timeout
+
+	Input.action_press("move_right")
+	await get_tree().create_timer(0.9).timeout
+	var right_blend: Vector2 = player.anim_tree.get("parameters/lock_locomotion/blend_position")
+	check("D blends strafe right (x>0)", right_blend.x > 0.5, "x=%.2f y=%.2f" % [right_blend.x, right_blend.y])
+	check("D moves right relative to target", player.global_position.x > left_x + 0.6, "x=%.2f" % player.global_position.x)
+	Input.action_release("move_right")
+	await get_tree().create_timer(0.3).timeout
+
+	Input.action_press("move_backward")
+	await get_tree().create_timer(0.9).timeout
+	var back_blend: Vector2 = player.anim_tree.get("parameters/lock_locomotion/blend_position")
+	check("S blends walk back (y>0.9)", back_blend.y > 0.9 and absf(back_blend.x) < 0.3, "x=%.2f y=%.2f" % [back_blend.x, back_blend.y])
+	check("S moves away from target", player.global_position.z > 0.5, "z=%.2f" % player.global_position.z)
+	Input.action_release("move_backward")
+	await get_tree().create_timer(0.3).timeout
+	check("Lock-on still faces target while strafing", absf(wrapf(player.model.rotation.y - target_yaw, -PI, PI)) < 0.4, "rot=%.2f" % player.model.rotation.y)
+
+	# Free movement without lock-on keeps the 1D locomotion blend.
+	player._toggle_lock()
+	await get_tree().create_timer(0.5).timeout
+	Input.action_press("move_left")
+	await get_tree().create_timer(0.6).timeout
+	check("No lock-on: free movement uses locomotion", current_of(player) == "locomotion", str(current_of(player)))
+	Input.action_release("move_left")
+	await get_tree().create_timer(0.3).timeout
+
+	# End-to-end: the Ctrl key itself triggers the roll (not only the binding).
+	player.state = player.State.IDLE
+	player.state_timer = 0.0
+	player.reset_animation()
+	var ctrl_press := InputEventKey.new()
+	ctrl_press.physical_keycode = KEY_CTRL
+	ctrl_press.pressed = true
+	Input.parse_input_event(ctrl_press)
+	await get_tree().create_timer(0.30).timeout
+	check("Ctrl key press triggers roll", player.state == player.State.DODGE, "state=%d" % player.state)
+	var ctrl_release := InputEventKey.new()
+	ctrl_release.physical_keycode = KEY_CTRL
+	ctrl_release.pressed = false
+	Input.parse_input_event(ctrl_release)
+	await get_tree().create_timer(0.60).timeout
 
 	# Roll/dodge must use the existing roll_dodge clip.
 	player._try_dodge(Vector3.FORWARD)
@@ -144,4 +231,4 @@ func guard_state(when: String) -> void:
 	var e_names: Array = e_lib.get_animation_list()
 	print("ANIM_TEST clips_player=", names.size(), " ", names)
 	print("ANIM_TEST clips_enemy=", e_names.size(), " ", e_names)
-	check("Both libraries have 8 clips", names.size() == 8 and e_names.size() == 8, "player=%d enemy=%d" % [names.size(), e_names.size()])
+	check("Both libraries have expected clips", names.size() == 15 and e_names.size() == 8, "player=%d enemy=%d" % [names.size(), e_names.size()])

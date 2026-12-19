@@ -128,6 +128,37 @@ func _run() -> void:
 	_check("Solid lamp post blocks movement", lamp_pos.x < -3.0 and lamp_pos.x > -4.8, "X=%.2f" % lamp_pos.x)
 	_check("Player contacts lamp post", player.is_on_wall(), "on_wall=%s" % str(player.is_on_wall()))
 
+	# Lock-on directional movement: A/D strafe (lateral), S back-pedals, always
+	# facing the target. Validates the movement branch, not only the blend.
+	var enemy: Node3D = get_tree().current_scene.get_node_or_null("TestTarget")
+	if enemy != null:
+		var saved_enemy_pos: Vector3 = enemy.global_position
+		enemy.global_position = Vector3(0, 0, -8)
+		enemy.set_physics_process(false)
+		_reset()
+		await get_tree().create_timer(0.3).timeout
+		player._toggle_lock()
+		await _wait(0.8)
+		var yaw := atan2(-(enemy.global_position.x - player.global_position.x), -(enemy.global_position.z - player.global_position.z))
+		_check("Lock-on faces target (movement)", absf(wrapf(player.model.rotation.y - yaw, -PI, PI)) < 0.4, "rot=%.2f yaw=%.2f" % [player.model.rotation.y, yaw])
+		var start: Vector3 = player.global_position
+		Input.action_press("move_left")
+		await _wait(0.9)
+		var left: Vector3 = player.global_position
+		Input.action_release("move_left")
+		await _wait(0.2)
+		_check("Lock-on A strafes left (x decreases)", left.x < start.x - 0.8, "dx=%.2f" % (left.x - start.x))
+		_check("Lock-on A keeps facing target", absf(wrapf(player.model.rotation.y - yaw, -PI, PI)) < 0.4, "rot=%.2f" % player.model.rotation.y)
+		Input.action_press("move_backward")
+		await _wait(0.9)
+		var back: Vector3 = player.global_position
+		Input.action_release("move_backward")
+		await _wait(0.2)
+		_check("Lock-on S back-pedals away (z increases)", back.z > left.z + 0.5, "dz=%.2f" % (back.z - left.z))
+		player._toggle_lock()
+		await _wait(0.4)
+		enemy.global_position = saved_enemy_pos
+
 func _check(label: String, condition: bool, detail: String) -> void:
 	if condition:
 		lines.append("PASS | " + label + " | " + detail)
