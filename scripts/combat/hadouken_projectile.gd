@@ -1,8 +1,10 @@
 extends Area3D
 
-# Hadouken projectile: a small green pixelated sphere with a green particle
-# halo. It travels in a straight line, hits the first enemy body and applies
-# damage once. The player spawns it with setup(); the test can read the
+const VfxSheet := preload("res://scripts/vfx/vfx_sheet.gd")
+
+# Hadouken projectile: the virus sprite (additive billboard, 0.8 s loop) with a
+# green omni light. It travels in a straight line, hits the first enemy body and
+# applies damage once. The player spawns it with setup(); the test can read the
 # velocity/position before it frees itself.
 
 var velocity := Vector3.ZERO
@@ -28,52 +30,21 @@ func setup(spawn: Vector3, vel: Vector3, dmg: float) -> void:
 	damage = dmg
 
 func _build_visual() -> void:
-	var mesh := MeshInstance3D.new()
-	mesh.name = "FireballMesh"
-	var sphere := SphereMesh.new()
-	sphere.radius = 0.16
-	sphere.height = 0.32
-	sphere.radial_segments = 8
-	sphere.rings = 6
-	mesh.mesh = sphere
-	var mat := ShaderMaterial.new()
-	mat.shader = load("res://shaders/hadouken_projectile.gdshader")
-	mesh.material_override = mat
-	add_child(mesh)
+	# The projectile is now the virus sheet: additive billboard looping every
+	# 0.8 s, plus a green omni light that travels with it. Collision, speed and
+	# damage are untouched (they live in setup()/_physics_process).
+	var sprite := VfxSheet.create_virus(self)
+	if sprite != null:
+		sprite.position = Vector3.ZERO
 
-	var particles := GPUParticles3D.new()
-	particles.name = "Halo"
-	particles.amount = 36
-	particles.lifetime = 0.7
-	particles.local_coords = false
-	var proc := ParticleProcessMaterial.new()
-	proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
-	proc.direction = Vector3(0, 0, -1)
-	proc.spread = 180.0
-	proc.initial_velocity_min = 1.0
-	proc.initial_velocity_max = 3.0
-	proc.gravity = Vector3.ZERO
-	proc.damping_min = 1.0
-	proc.damping_max = 2.5
-	proc.scale_min = 0.4
-	proc.scale_max = 1.1
-	proc.color = Color(0.35, 1.0, 0.45, 0.9)
-	particles.process_material = proc
-	var psphere := SphereMesh.new()
-	psphere.radius = 0.035
-	psphere.height = 0.07
-	psphere.radial_segments = 6
-	psphere.rings = 4
-	var pmat := StandardMaterial3D.new()
-	pmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	pmat.albedo_color = Color(0.4, 1.0, 0.5, 0.95)
-	pmat.emission_enabled = true
-	pmat.emission = Color(0.2, 1.0, 0.4, 1.0)
-	pmat.emission_energy_multiplier = 2.5
-	pmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	particles.draw_pass_1 = psphere
-	psphere.material = pmat
-	add_child(particles)
+	var light := OmniLight3D.new()
+	light.name = "VirusLight"
+	light.light_color = Color(0.35, 1.0, 0.45)
+	light.light_energy = 3.0
+	light.omni_range = 7.0
+	light.omni_attenuation = 2.0
+	light.shadow_enabled = false
+	add_child(light)
 
 func _physics_process(delta: float) -> void:
 	if hit:

@@ -3,6 +3,7 @@ extends CharacterBody3D
 const AnimSetup := preload("res://scripts/anim/anim_setup.gd")
 const AnimMixamo := preload("res://scripts/anim/anim_mixamo.gd")
 const CombatFeel := preload("res://scripts/combat/combat_feel.gd")
+const VfxSheet := preload("res://scripts/vfx/vfx_sheet.gd")
 
 enum State { IDLE, LIGHT, HEAVY, DODGE, AIR, DEAD, BLOCK, HADOUKEN }
 
@@ -71,9 +72,12 @@ var faded_material: Material = null
 var faded_previous_override: Material = null
 var weapon_bone: BoneAttachment3D
 var weapon: Node3D
-var arc_effect: Node3D
-var arc_mesh: MeshInstance3D
-var arc_material: StandardMaterial3D
+var slash_sprite: AnimatedSprite3D
+var weapon_trail: WeaponTrail
+var trail_base: Marker3D
+var trail_tip: Marker3D
+var slash_played := false
+var slash_tween: Tween
 var last_projectile: Area3D
 var hadouken_spawned := false
 var hadouken_cooldown_timer := 0.0
@@ -121,7 +125,7 @@ func _ready() -> void:
 	hadouken_data = balance.get("hadouken", {})
 	hadouken_max_cooldown = float(hadouken_data.get("cooldown", 2.8))
 	_attach_weapon()
-	_build_arc()
+	_build_slash_effect()
 	camera = $CameraPivot/CameraPitch/Camera3D
 	camera.fov = camera_fov
 	camera.near = 0.05
@@ -297,6 +301,11 @@ func _physics_process(delta: float) -> void:
 		coyote_timer = maxf(0.0, coyote_timer - delta)
 
 	if state == State.LIGHT or state == State.HEAVY:
+		# Kick the slash sprite in on the first frame of the active window.
+		var elapsed := (attack_prep + attack_active + attack_recovery) - state_timer
+		if not slash_played and elapsed >= attack_prep:
+			slash_played = true
+			_spawn_slash(state == State.HEAVY)
 		# Committed step-in: the body owns the translation, the clip is in-place.
 		# It eases to a stop at ~0.6 m (light) / ~0.9 m (heavy) and never returns.
 		_step_in_physics(delta)
@@ -419,7 +428,6 @@ func _physics_process(delta: float) -> void:
 		AnimSetup.enter_locomotion(anim_tree)
 
 	_update_locomotion(delta, Vector2(velocity.x, velocity.z).length())
-	_update_arc(delta)
 	if state == State.HADOUKEN and not hadouken_spawned:
 		var elapsed := (attack_prep + attack_active + attack_recovery) - state_timer
 		# Spawn on the Fireball frame with the right arm fully forward (source
@@ -549,6 +557,11 @@ func _find_mesh_in(n: Node) -> MeshInstance3D:
 # Procedural airborne pose (no jump clip yet): forward lean + squash/stretch.
 # The Pose node is a child of Model, so the animation tree still drives the bones.
 func _process(delta: float) -> void:
+	# Rastro RGB seguindo o teclado + sprite do arco acompanhando a arma.
+	if weapon_trail != null and trail_base != null and trail_tip != null:
+		weapon_trail.update_trail(delta, trail_base.global_position, trail_tip.global_position)
+	if slash_sprite != null and slash_sprite.visible and weapon != null and is_instance_valid(weapon):
+		slash_sprite.global_position = weapon.global_position + _flat_forward() * 0.25
 	if pose == null:
 		return
 	if dead:
@@ -701,6 +714,17 @@ func _attach_weapon() -> void:
 	bone.add_child(weapon_node)
 	weapon_bone = bone
 	weapon = weapon_node
+	# Marcadores do rastro: base e ponta do teclado (eixo local X = comprimento).
+	# O WeaponTrail le a posicao mundial deles a cada frame e desenha a fita RGB
+	# seguindo o movimento real da animacao.
+	trail_base = Marker3D.new()
+	trail_base.name = "TrailBase"
+	trail_base.position = Vector3(-0.55, 0.10, 0.0)
+	weapon_node.add_child(trail_base)
+	trail_tip = Marker3D.new()
+	trail_tip.name = "TrailTip"
+	trail_tip.position = Vector3(0.90, 0.10, 0.0)
+	weapon_node.add_child(trail_tip)
 	# The basecolor is dark (mean ~60/255); a small emission from the same
 	# texture keeps the key legends readable in the night scene without flattening it.
 	for mi in _find_meshes(weapon_node):
@@ -715,76 +739,45 @@ func _attach_weapon() -> void:
 					bm.emission_texture = bm.albedo_texture
 					bm.emission_energy_multiplier = 0.90
 
-func _build_arc() -> void:
-	arc_effect = Node3D.new()
-	arc_effect.name = "ArcEffect"
-	arc_effect.position = Vector3.ZERO
-	arc_effect.visible = false
-	$Model.add_child(arc_effect)
-	var mesh := _make_arc_mesh()
-	arc_mesh = MeshInstance3D.new()
-	arc_mesh.name = "ArcMesh"
-	arc_mesh.mesh = mesh
-	arc_material = StandardMaterial3D.new()
-	arc_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	arc_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	arc_material.blend_mode = BaseMaterial3D.BLEND_MODE_MIX
-	arc_material.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	arc_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	# Vertex colors carry the RGB gradient; no white albedo/emission blowout.
-	arc_material.albedo_color = Color(1, 1, 1, 0.55)
-	arc_material.vertex_color_use_as_albedo = true
-	arc_material.emission_enabled = false
-	arc_mesh.material_override = arc_material
-	arc_effect.add_child(arc_mesh)
+func _build_slash_effect() -> void:
+	# Additive billboard built from the 4x4 slash sheet. Hidden until the
+	# attack's active window starts, then played once (0.25 s) and faded out.
+	slash_sprite = VfxSheet.create_slash($Model)
+	if slash_sprite == null:
+		return
+	slash_sprite.animation_finished.connect(_on_slash_finished)
+	weapon_trail = WeaponTrail.new()
+	$Model.add_child(weapon_trail)
 
-func _make_arc_mesh() -> ArrayMesh:
-	# A 135-degree RGB arc around the blade, ~0.42 m radius, translucent.
-	# The arc is re-oriented to the weapon each frame, so it follows the strike.
-	var arc_segments := 32
-	var radial_segments := 6
-	var radius := 0.42
-	var tube := 0.022
-	var sweep := PI * 0.75
-	var verts := PackedVector3Array()
-	var normals := PackedVector3Array()
-	var uvs := PackedVector2Array()
-	var colors := PackedColorArray()
-	var indices := PackedInt32Array()
-	for i in arc_segments + 1:
-		var a := sweep * float(i) / float(arc_segments)
-		var radial := Vector3(cos(a), sin(a), 0.0)
-		var center_i := Vector3(0.0, 1.0, 0.0) + radial * radius
-		for j in radial_segments + 1:
-			var t := TAU * float(j) / float(radial_segments)
-			var offset := radial * cos(t) * tube + Vector3(0.0, 0.0, 1.0) * sin(t) * tube
-			verts.append(center_i + offset)
-			normals.append(offset.normalized())
-			uvs.append(Vector2(float(i) / float(arc_segments), float(j) / float(radial_segments)))
-			var grad := float(i) / float(arc_segments)
-			var col: Color
-			if grad < 0.5:
-				col = Color(1.0, 0.0, 0.0).lerp(Color(0.0, 1.0, 0.0), grad * 2.0)
-			else:
-				col = Color(0.0, 1.0, 0.0).lerp(Color(0.0, 0.0, 1.0), (grad - 0.5) * 2.0)
-			colors.append(col)
-	for i in arc_segments:
-		for j in radial_segments:
-			var a := i * (radial_segments + 1) + j
-			var b := a + 1
-			var c := a + radial_segments + 1
-			var d := c + 1
-			indices.append_array([a, b, d, a, d, c])
-	var mesh := ArrayMesh.new()
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = verts
-	arrays[Mesh.ARRAY_NORMAL] = normals
-	arrays[Mesh.ARRAY_TEX_UV] = uvs
-	arrays[Mesh.ARRAY_COLOR] = colors
-	arrays[Mesh.ARRAY_INDEX] = indices
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return mesh
+func _on_slash_finished() -> void:
+	if slash_sprite == null:
+		return
+	slash_tween = create_tween()
+	slash_tween.tween_property(slash_sprite, "modulate:a", 0.0, 0.12)
+	slash_tween.tween_callback(_hide_slash)
+
+func _hide_slash() -> void:
+	if slash_sprite != null:
+		slash_sprite.visible = false
+
+func _slash_origin() -> Vector3:
+	if weapon != null and is_instance_valid(weapon):
+		return weapon.global_position
+	return global_position + _flat_forward() * 0.7 + Vector3(0.0, 1.1, 0.0)
+
+func _spawn_slash(heavy: bool) -> void:
+	if slash_sprite == null:
+		return
+	if slash_tween != null and slash_tween.is_valid():
+		slash_tween.kill()
+		slash_tween = null
+	slash_sprite.global_position = _slash_origin() + _flat_forward() * 0.25
+	slash_sprite.scale = Vector3.ONE * (1.15 if heavy else 1.0)
+	slash_sprite.modulate = Color.WHITE
+	slash_sprite.visible = true
+	slash_sprite.play()
+	if weapon_trail != null:
+		weapon_trail.start(attack_active + 0.15, heavy)
 
 func _try_hadouken() -> void:
 	if state != State.IDLE:
@@ -830,36 +823,6 @@ func _spawn_hadouken_projectile() -> void:
 	last_projectile = projectile
 	projectile.setup(spawn, forward * 20.0, attack_damage)
 
-func _update_arc(_delta: float) -> void:
-	if arc_effect == null or arc_mesh == null:
-		return
-	var show := false
-	if state == State.LIGHT or state == State.HEAVY:
-		var elapsed := (attack_prep + attack_active + attack_recovery) - state_timer
-		if elapsed >= attack_prep and elapsed < attack_prep + attack_active:
-			show = true
-	arc_effect.visible = show
-	if not show:
-		return
-	# Aim the arc at the blade: local Y follows the weapon's long edge, so the
-	# RGB arc sweeps around the strike instead of floating around the body.
-	var blade := Vector3.ZERO
-	if weapon != null:
-		blade = weapon.global_basis.x
-	if blade.length() < 0.05:
-		blade = -model.global_basis.z
-	var y := blade.normalized()
-	var ref := Vector3.UP
-	if absf(y.dot(ref)) > 0.95:
-		ref = Vector3.FORWARD
-	var x := y.cross(ref).normalized()
-	var z := x.cross(y).normalized()
-	var origin := (weapon.global_position if weapon != null else global_position + Vector3(0.0, 1.2, -0.4)) + y * 0.10
-	arc_effect.global_transform = Transform3D(Basis(x, y, z), origin)
-	var scale := 1.25 if state == State.HEAVY else 1.0
-	var pulse := 1.0 + 0.06 * sin(float(Time.get_ticks_msec()) / 60.0)
-	arc_mesh.scale = Vector3.ONE * scale * pulse
-
 func _try_attack(kind: String) -> void:
 	if state != State.IDLE:
 		return
@@ -877,6 +840,7 @@ func _try_attack(kind: String) -> void:
 	state_timer = attack_prep + attack_active + attack_recovery
 	attack_damage = float(data.get("damage", 0.0))
 	hit_applied = false
+	slash_played = false
 	attack_hitbox.monitoring = false
 	step_in_distance = float(balance.get("melee_step_in", {}).get(kind, 0.0))
 	step_in_dir = _flat_forward()
@@ -946,6 +910,7 @@ func _try_dodge(direction: Vector3) -> void:
 func _end_state() -> void:
 	if state == State.LIGHT or state == State.HEAVY:
 		attack_hitbox.monitoring = false
+		slash_played = false
 		# Leave the attack on the player's timer (the clips are in-place) and
 		# blend to locomotion, so the pose does not hold until the raw clip ends
 		# and snap back when it does.
