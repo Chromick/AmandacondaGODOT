@@ -1,0 +1,141 @@
+{
+  "voice": "pt-BR-AntonioNeural",
+  "rate": "-12%",
+  "pitch": "-15Hz",
+  "format": "WAV PCM s16le, mono, 24 kHz",
+  "redistribution_notice": "Prototype voice synthesized through the online Edge TTS service. Review the service terms before redistributing generated audio.",
+  "lines": [
+    {
+      "key": "opening",
+      "file": "Narrator_opening.wav",
+      "status": "generated",
+      "text": "O campus não está vazio. Só aprendeu a esconder o que ainda lembra de você."
+    },
+    {
+      "key": "defeated:LuanEvil",
+      "file": "Narrator_defeated_luanevil.wav",
+      "status": "generated",
+      "text": "O cheiro de caramelo ficou. O corredor, não. Alguém tirou as bandejas do caminho."
+    },
+    {
+      "key": "defeated:Renanligno",
+      "file": "Narrator_defeated_renanligno.wav",
+      "status": "generated",
+      "text": "O eco parou antes do golpe. Quem, afinal, estava imitando quem?"
+    },
+    {
+      "key": "defeated:Balarrals",
+      "file": "Narrator_defeated_balarrals.wav",
+      "status": "generated",
+      "text": "O reflexo ficou para trás. Ou foi você que saiu do espelho?"
+    },
+    {
+      "key": "defeated:Marlombolico",
+      "file": "Narrator_defeated_marlombolico.wav",
+      "status": "generated",
+      "text": "Os servidores silenciaram. Uma linha continua ativa: root não está aqui."
+    },
+    {
+      "key": "defeated:Amandaconda",
+      "file": "Narrator_defeated_amandaconda.wav",
+      "status": "generated",
+      "text": "A porta está aberta. Então por que o campus ainda parece estar esperando?"
+    },
+    {
+      "key": "discovery:matricula",
+      "file": "Narrator_discovery_matricula.wav",
+      "status": "generated",
+      "text": "Sua ficha está preenchida. A assinatura no fim não é sua."
+    },
+    {
+      "key": "discovery:chamado",
+      "file": "Narrator_discovery_chamado.wav",
+      "status": "generated",
+      "text": "O chamado foi aberto amanhã. O sistema jura que você já respondeu."
+    },
+    {
+      "key": "discovery:foto",
+      "file": "Narrator_discovery_foto.wav",
+      "status": "generated",
+      "text": "Na fotografia do corredor, há uma pessoa a mais. A sombra dela aponta para cima."
+    },
+    {
+      "key": "discovery:saida",
+      "file": "Narrator_discovery_saida.wav",
+      "status": "generated",
+      "text": "A placa diz saída. Alguém escreveu por baixo: você já passou por aqui."
+    },
+    {
+      "key": "arena:Renanligno",
+      "file": "Narrator_arena_renanligno.wav",
+      "status": "generated",
+      "text": "O campus desaparece. O laboratório parece mais antigo do que o prédio que o esconde."
+    },
+    {
+      "key": "arena:Balarrals",
+      "file": "Narrator_arena_balarrals.wav",
+      "status": "generated",
+      "text": "O campus desaparece. O pátio parece mais antigo do que o prédio que o esconde."
+    },
+    {
+      "key": "arena:Marlombolico",
+      "file": "Narrator_arena_marlombolico.wav",
+      "status": "generated",
+      "text": "O campus desaparece. A sala dos servidores parece existir fora do tempo."
+    },
+    {
+      "key": "arena:Amandaconda",
+      "file": "Narrator_arena_amandaconda.wav",
+      "status": "generated",
+      "text": "O campus desaparece. A saída parece estar esperando há muito tempo."
+    },
+    {
+      "key": "gate-open:Renanligno",
+      "file": "Narrator_gate_open_renanligno.wav",
+      "status": "generated",
+      "text": "O caminho para Renanligno se abriu. A greve terminou. Por enquanto."
+    },
+    {
+      "key": "gate-open:Balarrals",
+      "file": "Narrator_gate_open_balarrals.wav",
+      "status": "generated",
+      "text": "O caminho para Balarrals se abriu. As telas acenderam sem estarem ligadas à tomada."
+    },
+    {
+      "key": "gate-open:Marlombolico",
+      "file": "Narrator_gate_open_marlombolico.wav",
+      "status": "generated",
+      "text": "O caminho para Marlombólico se abriu. Os reflexos ficaram para trás."
+    },
+    {
+      "key": "gate-open:Amandaconda",
+      "file": "Narrator_gate_open_amandaconda.wav",
+      "status": "generated",
+      "text": "O caminho para a saída se abriu. Do outro lado, alguém já sabe que você chegou."
+    },
+    {
+      "key": "locked:Renanligno",
+      "file": "Narrator_locked_renanligno.wav",
+      "status": "generated",
+      "text": "A passagem para o laboratório está fechada. A greve ainda prende o caminho."
+    },
+    {
+      "key": "locked:Balarrals",
+      "file": "Narrator_locked_balarrals.wav",
+      "status": "generated",
+      "text": "A passagem para o pátio está fechada. As telas ainda guardam a entrada."
+    },
+    {
+      "key": "locked:Marlombolico",
+      "file": "Narrator_locked_marlombolico.wav",
+      "status": "generated",
+      "text": "A passagem para os servidores está fechada. O reflexo ainda não deixou você passar."
+    },
+    {
+      "key": "locked:Amandaconda",
+      "file": "Narrator_locked_amandaconda.wav",
+      "status": "generated",
+      "text": "A saída permanece fechada. Os servidores ainda mantêm alguma coisa presa."
+    }
+  ]
+}

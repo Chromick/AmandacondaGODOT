@@ -1,0 +1,99 @@
+{
+  "source": "GDD 5.2 + Godot/Pygame (menu, loadout, hub, arenas) mapped onto the Unreal campus blockout",
+  "flow": [
+    "Menu: Iniciar / Configuracoes / Sair — titulo AMANDACONDA, subtitulo '> nao existe saida_'",
+    "Intro: data/intro.txt (chamado no lab dois, catraca travada, amigos no predio, ela no cafe)",
+    "Loadout: PEGUE UMA — FISICO teclado ou ESPECIAL poder (trava a arma da run)",
+    "Spawn: entrada do campus (PlayerStart). Tutorial = recepcao segura.",
+    "Campus aberto: tres chefes-base no mapa. Soft lock so nos finais."
+  ],
+  "menu": {
+    "items": ["Iniciar", "Configuracoes", "Sair"],
+    "subtitle": "> nao existe saida_",
+    "bg": "assets/ui/menu-bg.png",
+    "after_start": ["intro", "loadout", "play"]
+  },
+  "escolas": {
+    "fisico": {"arma": "Teclado", "estilo": "perto, combo, dano estavel"},
+    "especial": {"arma": "Poder (bola de virus)", "estilo": "longe, projetil, bounce"}
+  },
+  "zones": [
+    {
+      "id": "entrada",
+      "label": "Recepcao / tutorial",
+      "building": "Entrada + guarita",
+      "boss": null,
+      "unreal": {"x": 0, "y": -1400, "z": 40},
+      "notes": "PlayerStart. Seguro. Ensina andar, atacar, rolar."
+    },
+    {
+      "id": "safezone",
+      "label": "Hall / safezone",
+      "building": "Cantina (patio)",
+      "boss": null,
+      "unreal": {"x": 700, "y": 4100, "z": 40},
+      "notes": "Site of Grace: recarrega cura, banco de habilidade, servidor de backup (Bytes)."
+    },
+    {
+      "id": "bandejao",
+      "label": "Bandejao em greve",
+      "building": "Cantina + anexos do patio",
+      "boss": "LuanEvil",
+      "ensina": "gerenciamento de espaco (caramelo grudento)",
+      "habilidade": "Caramelo",
+      "unreal": {"x": 700, "y": 4100, "z": 40},
+      "godot": "arena no refeitorio — mesas viradas, headphone no meio da luta"
+    },
+    {
+      "id": "lab",
+      "label": "Laboratorio de informatica",
+      "building": "Bloco1 andar 1",
+      "boss": "Renanligno",
+      "ensina": "paciencia — nao rolar por reflexo (fantasmas atrasados)",
+      "habilidade": "Eco",
+      "unreal": {"x": 2200, "y": 2200, "z": 420},
+      "godot": "lab com Mac travando (bolinha colorida)"
+    },
+    {
+      "id": "patio",
+      "label": "Patio interno",
+      "building": "Patio central entre Bloco1 e Bloco2",
+      "boss": "Balarrals",
+      "ensina": "disciplina / duelo espelho (moveset do jogador, mao trocada)",
+      "habilidade": "Espelho",
+      "unreal": {"x": 0, "y": 2500, "z": 40},
+      "godot": "arena_balarrals() — patio aberto"
+    },
+    {
+      "id": "servidores",
+      "label": "Sala dos servidores",
+      "building": "Bloco3 (fundo, 2 andares) — trancado ate 3 chefes-base",
+      "boss": "Marlombolico",
+      "ensina": "manter a calma quando o jogo mente",
+      "habilidade": null,
+      "unreal": {"x": 0, "y": 5600, "z": 40},
+      "godot": "hack da UI, controles invertidos, clone"
+    },
+    {
+      "id": "porta",
+      "label": "Porta de saida",
+      "building": "Portao da entrada (a saida e por onde voce entrou)",
+      "boss": "Amandaconda",
+      "ensina": "chefe completo, duas fases",
+      "habilidade": null,
+      "unreal": {"x": 0, "y": 0, "z": 40},
+      "godot": "encostada na porta, cigarro e cafe; xicara no parapeito a luta inteira"
+    }
+  ],
+  "trash": [
+    {"id": "Chatana", "papel": "som que embaralha percepcao — matar primeiro"},
+    {"id": "Portara", "papel": "muro lento nos corredores — melhor passar do que farmar"},
+    {"id": "Net", "papel": "antena de parede, marca o jogador a distancia"}
+  ],
+  "soft_locks": [
+    {"when": "tutorial", "opens": "campus + 3 arenas-base"},
+    {"when": "1 chefe-base", "opens": "atalhos / cartao parcial + habilidade"},
+    {"when": "3 chefes-base", "opens": "Bloco3 servidores / Marlombolico"},
+    {"when": "Marlombolico", "opens": "porta da saida / Amandaconda"}
+  ]
+}
