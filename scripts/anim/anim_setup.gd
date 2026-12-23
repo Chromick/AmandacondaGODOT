@@ -668,11 +668,11 @@ static func _add_idle_breath(a: Animation, clip_name: String) -> void:
 
 # --- State machines ---------------------------------------------------------
 
-static func _build_state_machine(full: bool, with_land: bool = true) -> AnimationNodeStateMachine:
+static func _build_state_machine(full: bool, with_land: bool = true, with_jog_strafe: bool = false) -> AnimationNodeStateMachine:
 	var state_machine := AnimationNodeStateMachine.new()
 	if full:
 		state_machine.add_node(LOCOMOTION, _build_locomotion_blend_full())
-		state_machine.add_node(LOCK_STATE, _build_locomotion_blend_2d())
+		state_machine.add_node(LOCK_STATE, _build_locomotion_blend_2d(with_jog_strafe))
 		state_machine.add_node(TAKEOFF_STATE, _single("jump_takeoff"))
 		state_machine.add_node(AIR_STATE, _single("jump_air"))
 		if with_land:
@@ -754,10 +754,12 @@ static func _build_locomotion_blend_full() -> AnimationNodeBlendSpace1D:
 	blend.add_blend_point(sprint, 3.0, 0, &"sprint")
 	return blend
 
-static func _build_locomotion_blend_2d() -> AnimationNodeBlendSpace2D:
+static func _build_locomotion_blend_2d(with_jog_strafe: bool = false) -> AnimationNodeBlendSpace2D:
 	# Lock-on directional blend: x = lateral (-1 left / +1 right), y = back
 	# (0 run-forward / 0.5 walk-forward / 1 walk-back). The character always
 	# faces the target, so these are true side-steps and back-pedals.
+	# with_jog_strafe adds the run-speed strafes at y=0 and keeps the walk
+	# strafes at y=0.5 (one clip can only sit at one y).
 	var blend := AnimationNodeBlendSpace2D.new()
 	var run := AnimationNodeAnimation.new()
 	run.animation = &"run"
@@ -765,15 +767,29 @@ static func _build_locomotion_blend_2d() -> AnimationNodeBlendSpace2D:
 	walk.animation = &"walk"
 	var back := AnimationNodeAnimation.new()
 	back.animation = &"walk_back"
-	var left := AnimationNodeAnimation.new()
-	left.animation = &"strafe_left"
-	var right := AnimationNodeAnimation.new()
-	right.animation = &"strafe_right"
 	blend.add_blend_point(run, Vector2(0.0, 0.0), 0, &"run")
 	blend.add_blend_point(walk, Vector2(0.0, 0.5), 0, &"walk")
 	blend.add_blend_point(back, Vector2(0.0, 1.0), 0, &"walk_back")
-	blend.add_blend_point(left, Vector2(-1.0, 0.0), 0, &"strafe_left")
-	blend.add_blend_point(right, Vector2(1.0, 0.0), 0, &"strafe_right")
+	if with_jog_strafe:
+		var jog_left := AnimationNodeAnimation.new()
+		jog_left.animation = &"jog_strafe_left"
+		var jog_right := AnimationNodeAnimation.new()
+		jog_right.animation = &"jog_strafe_right"
+		var walk_left := AnimationNodeAnimation.new()
+		walk_left.animation = &"strafe_left"
+		var walk_right := AnimationNodeAnimation.new()
+		walk_right.animation = &"strafe_right"
+		blend.add_blend_point(jog_left, Vector2(-1.0, 0.0), 0, &"jog_strafe_left")
+		blend.add_blend_point(jog_right, Vector2(1.0, 0.0), 0, &"jog_strafe_right")
+		blend.add_blend_point(walk_left, Vector2(-1.0, 0.5), 0, &"strafe_left")
+		blend.add_blend_point(walk_right, Vector2(1.0, 0.5), 0, &"strafe_right")
+	else:
+		var left := AnimationNodeAnimation.new()
+		left.animation = &"strafe_left"
+		var right := AnimationNodeAnimation.new()
+		right.animation = &"strafe_right"
+		blend.add_blend_point(left, Vector2(-1.0, 0.0), 0, &"strafe_left")
+		blend.add_blend_point(right, Vector2(1.0, 0.0), 0, &"strafe_right")
 	return blend
 
 static func _build_locomotion_blend_legacy() -> AnimationNodeBlendSpace1D:

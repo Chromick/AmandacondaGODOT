@@ -17,7 +17,7 @@ var lines: Array[String] = []
 
 func _ready() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
-	if not args.has("--boss-test") and not args.has("--boss-shot"):
+	if not args.has("--boss-test") and not args.has("--boss-shot") and not args.has("--chair-shot"):
 		return
 	await get_tree().process_frame
 	var main := get_tree().current_scene
@@ -25,6 +25,10 @@ func _ready() -> void:
 	boss = main.get_node("Balarrals")
 	hud = main.get_node("Hud")
 	await get_tree().create_timer(1.5).timeout
+	if args.has("--chair-shot"):
+		await _chair_shot()
+		get_tree().quit()
+		return
 	if args.has("--boss-shot"):
 		await _boss_shot()
 		get_tree().quit()
@@ -265,3 +269,79 @@ func _boss_shot() -> void:
 	var err: Error = img.save_png(abs_path)
 	print("BOSS_SHOT saved ", abs_path, " ok=", err == OK, " error=", err, " size=", img.get_size())
 	print("BOSS_SHOT state=", boss.state, " health=", boss.health, " model=", boss.model != null)
+
+
+func _chair_shot() -> void:
+	# Dedicated front framing: boss at origin, camera 4 m in front, player
+	# hidden in front so the boss faces the lens without appearing in frame.
+	boss.global_position = Vector3.ZERO
+	player.global_position = Vector3(0.0, 0.0, 4.0)
+	player.velocity = Vector3.ZERO
+	player.is_invulnerable = true
+	player.invuln_timer = 1000.0
+	player.visible = false
+	boss.ai_enabled = false
+	boss.dead = false
+	boss.health = boss.max_health
+	# Hold the T-pose/rest so the shot is correctly scaled (1.8 m) regardless
+	# of the boss clip retarget state; the chair is attached to the same hand.
+	if boss.anim_tree != null:
+		boss.anim_tree.active = false
+	if boss.anim_player != null:
+		boss.anim_player.stop()
+	var rest_skel := AnimSetup.find_skeleton(boss.model)
+	if rest_skel != null:
+		for bi in range(rest_skel.get_bone_count()):
+			rest_skel.set_bone_global_pose(bi, rest_skel.get_bone_rest(bi))
+	var cam := Camera3D.new()
+	cam.name = "ChairShotCam"
+	cam.fov = 55.0
+	cam.position = Vector3(0.0, 1.55, 4.0)
+	get_tree().current_scene.add_child(cam)
+	cam.look_at(Vector3(0.0, 0.95, 0.0))
+	cam.make_current()
+	for wait_s in [0.5, 1.5, 2.5]:
+		await get_tree().create_timer(wait_s - (0.5 if wait_s > 0.5 else 0.0)).timeout
+		var hq: Vector3 = boss.chair_bone.global_transform.origin if boss.chair_bone != null else Vector3.ZERO
+		print("CHAIR_SHOT t=", wait_s, " state=", boss.state, " hand=", hq, " chair=", boss.chair.global_position if boss.chair != null else Vector3.ZERO)
+	var chair_aabb := _node_aabb(boss.chair)
+	var hand: Vector3 = boss.chair_bone.global_transform.origin if boss.chair_bone != null else Vector3.ZERO
+	print("CHAIR_SHOT chair=", boss.chair != null, " chair_pos=", boss.chair.global_position if boss.chair != null else Vector3.ZERO)
+	print("CHAIR_SHOT hand=", hand, " aabb_min=", chair_aabb.position, " aabb_max=", chair_aabb.end, " size=", chair_aabb.size)
+	var skel := AnimSetup.find_skeleton(boss.model)
+	if skel != null:
+		var hi := skel.find_bone("mixamorig_LeftHand")
+		if hi >= 0:
+			print("CHAIR_SHOT hand_bone_pose=", skel.get_bone_global_pose(hi).origin, " skel_xform=", skel.global_transform)
+	for mi in boss.model.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		if m.mesh == null:
+			continue
+		print("CHAIR_SHOT mesh=", mi.name, " aabb=", _node_aabb(mi))
+	var img: Image = get_viewport().get_texture().get_image()
+	if img == null:
+		push_error("CHAIR_SHOT: no viewport image")
+		return
+	var path := "res://screenshots/boss_cadeira.png"
+	var abs_path := ProjectSettings.globalize_path(path)
+	var err: Error = img.save_png(abs_path)
+	print("CHAIR_SHOT saved=", abs_path, " ok=", err == OK, " error=", err, " size=", img.get_size())
+
+
+func _node_aabb(node: Node) -> AABB:
+	var lo := Vector3.INF
+	var hi := Vector3(-INF, -INF, -INF)
+	var found := false
+	for mi in node.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		if m.mesh == null:
+			continue
+		found = true
+		var box := m.mesh.get_aabb()
+		for corner in [box.position, box.position + Vector3(box.size.x, 0, 0), box.position + Vector3(0, box.size.y, 0), box.position + Vector3(0, 0, box.size.z), box.position + Vector3(box.size.x, box.size.y, 0), box.position + Vector3(box.size.x, 0, box.size.z), box.position + Vector3(0, box.size.y, box.size.z), box.position + box.size]:
+			var p: Vector3 = m.global_transform * corner
+			lo = lo.min(p)
+			hi = hi.max(p)
+	if not found:
+		return AABB()
+	return AABB(lo, hi - lo)

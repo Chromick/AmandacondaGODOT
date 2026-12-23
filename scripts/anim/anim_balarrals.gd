@@ -10,7 +10,9 @@ extends RefCounted
 # "Skeleton3D:...". The kit also ships mirrored attacks (left hand) and a
 # Fireball/taunt/roll set the player does not have.
 
-const CLIP_DIR := "res://assets/characters/balarrals_kit/"
+
+const PLAYER_CLIP_DIR := "res://assets/characters/player_mixamo/"
+const KIT_CLIP_DIR := "res://assets/characters/balarrals_kit/"
 
 # Retime anchors (source fraction -> output seconds) place the left-forearm
 # impact inside each attack's active window (light 0.12-0.20, heavy 0.32-0.42).
@@ -26,18 +28,18 @@ const HADOUKEN_SPEED := 2.0
 const HADOUKEN_SPAWN_TIME := 1.10
 
 const SOURCE_CLIPS := {
-	"idle": "Balarrals_Idle.fbx",
-	"walk": "Balarrals_Walk.fbx",
-	"run": "Balarrals_Run.fbx",
-	"strafe_left": "Balarrals_StrafeLeft.fbx",
-	"strafe_right": "Balarrals_StrafeRight.fbx",
-	"walk_back": "Balarrals_WalkBack.fbx",
-	"light_attack": "Balarrals_LightAttack.fbx",
-	"heavy_attack": "Balarrals_HeavyAttack.fbx",
-	"roll_dodge": "Balarrals_Roll.fbx",
-	"jump": "Balarrals_Jump.fbx",
-	"hit_reaction": "Balarrals_Hit.fbx",
-	"death": "Balarrals_Death.fbx",
+	"idle": "Player_Idle.fbx",
+	"walk": "Player_Walk.fbx",
+	"run": "Player_Run.fbx",
+	"strafe_left": "Player_StrafeLeft.fbx",
+	"strafe_right": "Player_StrafeRight.fbx",
+	"walk_back": "Player_WalkBack.fbx",
+	"light_attack": "Player_LightAttack.fbx",
+	"heavy_attack": "Player_HeavyAttack.fbx",
+	"roll_dodge": "Player_Roll.fbx",
+	"jump": "Player_Jump.fbx",
+	"hit_reaction": "Player_Hit.fbx",
+	"death": "Player_Death.fbx",
 	"taunt": "Balarrals_Taunt.fbx",
 }
 
@@ -59,16 +61,21 @@ static func build(target_skeleton: Skeleton3D, anim_player: AnimationPlayer, ani
 	var lib := _library(anim_player)
 	var sources := {}
 	for clip_name in SOURCE_CLIPS:
-		var anim := _load_clip(String(SOURCE_CLIPS[clip_name]), prefix)
+		var clip_dir: String = KIT_CLIP_DIR if clip_name == "taunt" else PLAYER_CLIP_DIR
+		var anim := _load_clip(String(SOURCE_CLIPS[clip_name]), prefix, clip_dir)
 		if anim == null:
 			push_error("AnimBalarrals: cannot load " + String(SOURCE_CLIPS[clip_name]))
 			continue
+		_normalize_hips_to_rest(anim, target_skeleton, clip_name)
 		match clip_name:
 			"light_attack":
+				_strip_hips_xz(anim)
 				anim = _retime(anim, LIGHT_OUT, LIGHT_ANCHORS)
 			"heavy_attack":
+				_strip_hips_xz(anim)
 				anim = _retime(anim, HEAVY_OUT, HEAVY_ANCHORS)
 			"roll_dodge":
+				_strip_hips_xz(anim)
 				anim = _resample(anim, ROLL_SPEED)
 			"taunt":
 				anim = _resample(anim, TAUNT_SPEED)
@@ -80,8 +87,9 @@ static func build(target_skeleton: Skeleton3D, anim_player: AnimationPlayer, ani
 		sources[clip_name] = anim
 	# Fireball: trim to 2.4 s and play 2x so the cast is 1.2 s, matching the
 	# player's hadouken timing (projectile spawns on the extended-arms frame).
-	var fireball := _load_clip("Balarrals_Fireball.fbx", prefix)
+	var fireball := _load_clip("Player_Fireball.fbx", prefix, PLAYER_CLIP_DIR)
 	if fireball != null:
+		_normalize_hips_to_rest(fireball, target_skeleton, "hadouken")
 		var trimmed := _trim(fireball, 0.0, HADOUKEN_LEN, Animation.LOOP_NONE)
 		var hadouken := _resample(trimmed, HADOUKEN_SPEED)
 		lib.add_animation(&"hadouken", hadouken)
@@ -89,6 +97,10 @@ static func build(target_skeleton: Skeleton3D, anim_player: AnimationPlayer, ani
 		print("ANIM_BALARRALS hadouken tracks=", hadouken.get_track_count(), " len=", snappedf(hadouken.length, 0.001), " spawn_t=", HADOUKEN_SPAWN_TIME)
 	else:
 		push_error("AnimBalarrals: Fireball clip missing")
+# The FBX scene ships a T-pose clip ("mixamo_com"); it is not part of the boss
+# library (the state machine uses the clips above) and would inflate its count.
+	if lib.has_animation(&"mixamo_com"):
+		lib.remove_animation(&"mixamo_com")
 	# Jump: takeoff 0-0.30, airborne loop 0.30-2.3667 (no landing clip).
 	if sources.has("jump"):
 		var takeoff := _trim(sources["jump"], 0.0, 0.30, Animation.LOOP_NONE)
@@ -137,8 +149,8 @@ static func _library(anim_player: AnimationPlayer) -> AnimationLibrary:
 	return anim_player.get_animation_library(&"")
 
 
-static func _load_clip(file_name: String, prefix: String) -> Animation:
-	var packed: PackedScene = load(CLIP_DIR + file_name)
+static func _load_clip(file_name: String, prefix: String, dir: String = PLAYER_CLIP_DIR) -> Animation:
+	var packed: PackedScene = load(dir + file_name)
 	if packed == null:
 		push_error("AnimBalarrals: cannot load " + file_name)
 		return null
@@ -219,6 +231,37 @@ static func _trim(source: Animation, from: float, to: float, loop_mode: int) -> 
 				continue
 			out.track_insert_key(track, clampf(t - from, 0.0, out.length), source.track_get_key_value(ti, ki))
 	return out
+
+
+# Boss model was uploaded in meters and Mixamo/Godot unit handling left the
+# skeleton in a different scale than the player clips: applying a clip as-is
+# collapses the body (Hips height near zero). Scale each clip's Hips
+# translation so its average height matches the skeleton rest pose.
+static func _normalize_hips_to_rest(anim: Animation, skeleton: Skeleton3D, label: String) -> void:
+	var hips_bone := skeleton.find_bone("mixamorig_Hips")
+	if hips_bone < 0:
+		return
+	var rest_y := skeleton.get_bone_rest(hips_bone).origin.y
+	for t in range(anim.get_track_count()):
+		if anim.track_get_type(t) != 1 or not str(anim.track_get_path(t)).contains("Hips"):
+			continue
+		var n := anim.track_get_key_count(t)
+		if n == 0 or rest_y <= 0.0:
+			return
+		var sum := 0.0
+		for k in range(n):
+			sum += (anim.track_get_key_value(t, k) as Vector3).y
+		var avg_y := sum / n
+		if avg_y <= 0.0:
+			return
+		var ratio := rest_y / avg_y
+		if ratio > 0.8 and ratio < 1.25:
+			return
+		for k in range(n):
+			var v: Vector3 = anim.track_get_key_value(t, k)
+			anim.track_set_key_value(t, k, v * ratio)
+		print("ANIM_BALARRALS %s hips normalized avg=%.4f rest=%.4f ratio=%.4f" % [label, avg_y, rest_y, ratio])
+		return
 
 
 static func _strip_hips_xz(anim: Animation) -> void:

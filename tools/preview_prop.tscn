@@ -1,0 +1,6 @@
+[gd_scene format=3 uid="uid://dloc6ep4k30ca"]
+
+[ext_resource type="Script" path="res://tools/preview_prop.gd" id="1_preview"]
+
+[node name="PreviewProp" type="Node3D"]
+script = ExtResource("1_preview")

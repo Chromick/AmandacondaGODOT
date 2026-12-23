@@ -29,6 +29,8 @@ const SOURCE_CLIPS := {
 	# Lock-on directional variants (same Mixamo rig, rifle-hold upper body).
 	"strafe_left": "Player_StrafeLeft.fbx",
 	"strafe_right": "Player_StrafeRight.fbx",
+	"jog_strafe_left": "Player_JogStrafeLeft.fbx",
+	"jog_strafe_right": "Player_JogStrafeRight.fbx",
 	"walk_back": "Player_WalkBack.fbx",
 }
 
@@ -100,8 +102,14 @@ static func build(target_skeleton: Skeleton3D, anim_player: AnimationPlayer, ani
 	var air := _trim(sources["jump"], AIR_FROM, AIR_TO, Animation.LOOP_LINEAR)
 	lib.add_animation(&"jump_takeoff", takeoff)
 	lib.add_animation(&"jump_air", air)
+	# Strafe clips were downloaded on another character and can carry a
+	# different unit scale on the Hips track (cm vs m), which sinks/floats
+	# the body when blended. Normalize their Hips height to the walk clip.
+	var ref_hips_y := _hips_avg_y(sources["walk"])
+	for norm_name in ["strafe_left", "strafe_right", "jog_strafe_left", "jog_strafe_right", "walk_back"]:
+		_normalize_hips_height(sources[norm_name], ref_hips_y, norm_name)
 	# Lock-on directional loops; they run in the 2D blend space, not the 1D one.
-	for loop_name in ["strafe_left", "strafe_right", "walk_back"]:
+	for loop_name in ["strafe_left", "strafe_right", "jog_strafe_left", "jog_strafe_right", "walk_back"]:
 		lib.add_animation(StringName(loop_name), sources[loop_name].duplicate())
 		lib.get_animation(StringName(loop_name)).loop_mode = Animation.LOOP_LINEAR
 	# Aliases kept for the 13-clip library contract and the legacy state machine.
@@ -179,6 +187,37 @@ static func _strip_hips_xz(anim: Animation) -> float:
 		var v: Vector3 = anim.track_get_key_value(track, k)
 		anim.track_set_key_value(track, k, Vector3(0.0, v.y, 0.0))
 	return distance
+
+static func _hips_track(anim: Animation) -> int:
+	for t in range(anim.get_track_count()):
+		if anim.track_get_type(t) == 1 and str(anim.track_get_path(t)).contains("Hips"):
+			return t
+	return -1
+
+
+static func _hips_avg_y(anim: Animation) -> float:
+	var track := _hips_track(anim)
+	if track < 0 or anim.track_get_key_count(track) == 0:
+		return 0.0
+	var sum := 0.0
+	for k in range(anim.track_get_key_count(track)):
+		sum += (anim.track_get_key_value(track, k) as Vector3).y
+	return sum / anim.track_get_key_count(track)
+
+
+static func _normalize_hips_height(anim: Animation, ref_y: float, label: String) -> void:
+	var avg_y := _hips_avg_y(anim)
+	if ref_y <= 0.0 or avg_y <= 0.0:
+		return
+	var ratio := ref_y / avg_y
+	if ratio > 0.8 and ratio < 1.25:
+		return
+	var track := _hips_track(anim)
+	for k in range(anim.track_get_key_count(track)):
+		var v: Vector3 = anim.track_get_key_value(track, k)
+		anim.track_set_key_value(track, k, v * ratio)
+	print("ANIM_MIXAMO %s hips Y normalized avg=%.3f ref=%.3f ratio=%.4f" % [label, avg_y, ref_y, ratio])
+
 
 static func _validate_bones(target_skeleton: Skeleton3D, anim: Animation, label: String) -> void:
 	var missing := {}
@@ -269,7 +308,7 @@ static func _finish(anim_player: AnimationPlayer, anim_tree: AnimationTree, labe
 	# hit/death) plus the lock-on directional blend (strafe_left/strafe_right/
 	# walk_back) and the takeoff/air conditions. No land state: landing goes
 	# straight back to locomotion.
-	var state_machine := AnimSetup._build_state_machine(true, false)
+	var state_machine := AnimSetup._build_state_machine(true, false, true)
 	anim_player.root_node = NodePath("..")
 	anim_tree.root_node = NodePath("..")
 	anim_tree.tree_root = state_machine
@@ -279,7 +318,7 @@ static func _finish(anim_player: AnimationPlayer, anim_tree: AnimationTree, labe
 	if playback == null:
 		push_error("AnimMixamo: playback null for " + label)
 		return null
-	for clip_name in ["idle", "walk", "run", "sprint", "jump_takeoff", "jump_air", "roll_dodge", "light_attack", "heavy_attack", "block", "hit_reaction", "death", "strafe_left", "strafe_right", "walk_back", "hadouken"]:
+	for clip_name in ["idle", "walk", "run", "sprint", "jump_takeoff", "jump_air", "roll_dodge", "light_attack", "heavy_attack", "block", "hit_reaction", "death", "strafe_left", "strafe_right", "jog_strafe_left", "jog_strafe_right", "walk_back", "hadouken"]:
 		if not anim_player.get_animation_library(&"").has_animation(StringName(clip_name)):
 			push_error("AnimMixamo: clip '%s' missing after bind" % clip_name)
 	playback.travel(LOCOMOTION)

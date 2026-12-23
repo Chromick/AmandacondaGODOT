@@ -8,6 +8,9 @@ const LAYER_WORLD := 4
 const FLOOR_H := 3.2
 const UPPER_Y := 3.2
 
+# guardado 2026-12-22 a pedido do Bruno, reativar aqui: mude BALARRLALS_IN_PATIO para true
+const BALARRLALS_IN_PATIO := false
+
 const PROP_GUARITA := preload("res://assets/models/Guarita_raw.glb")
 const PROP_PALMEIRA := preload("res://assets/models/PalmeiraVaso_raw.glb")
 const PROP_ELEVADOR := preload("res://assets/models/Elevador_raw.glb")
@@ -43,6 +46,26 @@ func _ready() -> void:
 		_campus_shots()
 	if OS.get_cmdline_user_args().has("--weapon-shot"):
 		_weapon_shots()
+	# Em jogo normal o boss fica fora do patio; as suítes de teste precisam dele.
+	if BALARRLALS_IN_PATIO or _boss_test_mode():
+		_spawn_boss()
+
+
+func _boss_test_mode() -> bool:
+	for a in OS.get_cmdline_user_args():
+		if a in ["--anim-test", "--boss-test", "--boss-shot", "--chair-shot",
+				"--campus-test", "--combat-test", "--movement-test",
+				"--camera-test", "--bone-test", "--dodge-test", "--visual-test"]:
+			return true
+	return false
+
+
+func _spawn_boss() -> void:
+	var boss: Node3D = load("res://scenes/enemies/balarrals.tscn").instantiate()
+	boss.name = "Balarrals"
+	add_child(boss)
+	boss.global_position = Vector3(0.0, 0.0, -24.0)
+	boss.spawn_position = Vector3(0.0, 0.0, -24.0)
 
 
 # Direct viewport captures for the campus review (no movie/ffmpeg).

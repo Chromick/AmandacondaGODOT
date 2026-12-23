@@ -234,7 +234,7 @@ func guard_state(when: String) -> void:
 	var e_names: Array = e_lib.get_animation_list()
 	print("ANIM_TEST clips_player=", names.size(), " ", names)
 	print("ANIM_TEST clips_enemy=", e_names.size(), " ", e_names)
-	check("Both libraries have expected clips", names.size() == 16 and e_names.size() == 18 and e_names.has(&"taunt"), "player=%d enemy=%d" % [names.size(), e_names.size()])
+	check("Both libraries have expected clips", names.size() == 18 and e_names.size() == 18 and e_names.has(&"taunt"), "player=%d enemy=%d" % [names.size(), names.size()])
 	check("Hadouken clip bound", names.has(&"hadouken"), "player clips=%d" % names.size())
 	var hadouken_anim: Animation = null
 	if names.has(&"hadouken"):

@@ -15,6 +15,7 @@ enum State { CHASE, TELEGRAPH, ATTACK, RECOVERY, DEAD, DODGE, CAST, TAUNT, HIT }
 const HIT_REACTION_LEN := 0.433
 const FIREBALL_RECOVERY := 0.65
 const DODGE_RECOVERY := 0.40
+const AGGRO_RANGE := 18.0
 
 var boss_name := "BALARRALS"
 var max_health: float = 220.0
@@ -61,6 +62,7 @@ var react_attack_timer: float = 0.0
 var react_attack_pending: bool = false
 
 var taunt_cooldown: float = 0.0
+var taunt_played: bool = false
 var player_attack_count: int = 0
 var player_attack_window: float = 0.0
 var player_was_attacking: bool = false
@@ -77,6 +79,9 @@ var anim_tree: AnimationTree
 var anim_player: AnimationPlayer
 var anim_playback: AnimationNodeStateMachinePlayback
 var fire_bone: BoneAttachment3D
+var chair: Node3D
+var chair_bone: BoneAttachment3D
+var chair_offset := Vector3(-0.10, 0.0, -0.10)
 var model: Node3D
 var boss_moving: bool = false
 
@@ -104,16 +109,18 @@ func _ready() -> void:
 	stamina = max_stamina
 	decision_interval = float(balance.get("decision_time", 0.55))
 	decision_timer = decision_interval
-	model_scale = float(balance.get("scale", 1.7568))
+	model_scale = 100.0  # Balarrals_TPose.fbx is in cm: 100x -> 1,80 m tall
 	var hit_data: Dictionary = balance.get("hit", {})
 	knockback_time = float(hit_data.get("knockback_time", 0.35))
 	spawn_position = global_position
 	model = $Model
-	_spawn_model("BalarralsModel", "res://assets/models/Balarrals.glb", model_scale)
+	_spawn_model("BalarralsModel", "res://assets/characters/balarrals_kit/Balarrals_TPose.fbx", model_scale)
 	_animations()
 	_prepare_hitbox()
 	_attach_fire_bone()
-	_attach_keyboard()
+	_attach_chair()
+	# Balarrals weapon is a chair (prop attached separately), NOT the keyboard.
+	# _attach_keyboard() removed 2026-12-21 at Bruno's correction.
 	_reset_visuals()
 	_log("spawn", "health=%d scale=%.4f" % [int(max_health), model_scale])
 
@@ -128,16 +135,22 @@ func _spawn_model(node_name: String, glb_path: String, scale_value: float) -> vo
 	root.rotation.y = PI
 	root.scale = Vector3.ONE * scale_value
 	$Model/Visual.add_child(root)
-	var anim_player := AnimationPlayer.new()
-	anim_player.name = "AnimationPlayer"
+	# The FBX scene ships its own AnimationPlayer (T-pose clip); reuse it and
+	# add the state machine on top, instead of nesting a second player.
+	var anim_player := root.get_node_or_null("AnimationPlayer") as AnimationPlayer
+	if anim_player == null:
+		anim_player = AnimationPlayer.new()
+		anim_player.name = "AnimationPlayer"
+		root.add_child(anim_player)
 	anim_player.root_node = NodePath("..")
-	root.add_child(anim_player)
-	var anim_tree := AnimationTree.new()
-	anim_tree.name = "AnimationTree"
-	anim_tree.anim_player = NodePath("AnimationPlayer")
+	var anim_tree := root.get_node_or_null("AnimationTree") as AnimationTree
+	if anim_tree == null:
+		anim_tree = AnimationTree.new()
+		anim_tree.name = "AnimationTree"
+		root.add_child(anim_tree)
+	anim_tree.anim_player = anim_player.get_path()
 	anim_tree.root_node = NodePath("..")
 	anim_tree.active = true
-	root.add_child(anim_tree)
 
 
 func _animations() -> void:
@@ -168,6 +181,55 @@ func _attach_fire_bone() -> void:
 	fire_bone = bone
 
 
+func _attach_chair() -> void:
+	var model_root: Node3D = $Model/Visual/BalarralsModel
+	var skeleton := AnimSetup.find_skeleton(model_root)
+	if skeleton == null:
+		push_error("BALARRALS_CHAIR: Skeleton3D not found")
+		return
+	var bone := BoneAttachment3D.new()
+	bone.name = "ChairBone"
+	bone.bone_name = &"mixamorig_LeftHand"
+	skeleton.add_child(bone)
+	chair_bone = bone
+	var packed: PackedScene = load("res://assets/models/Balarrals_Cadeira.fbx")
+	if packed == null:
+		push_error("BALARRALS_CHAIR: chair FBX failed to load")
+		return
+	var chair_node: Node3D = packed.instantiate()
+	chair_node.name = "ChairWeapon"
+	# Single mesh (chair + chains): 1.0 m along X, 0.624 m along Z, 0.435 m
+	# along Y. The boss root is 100x (FBX cm), so 1.0 m world -> local 0.01.
+	# Same grip logic as the player's keyboard: child of the hand
+	# BoneAttachment with a local basis/scale/position, following the hand
+	# animation. No per-frame global transform override (that floated it).
+	# Basis first, scale after: setting basis overwrites the scale.
+	var grip_basis := Basis(Quaternion(Vector3(1.0, 1.0, 0.0).normalized(), PI))
+	chair_node.basis = Basis(-grip_basis.x, grip_basis.y, grip_basis.z)
+	chair_node.scale = Vector3.ONE * 0.01
+	chair_node.position = Vector3(-0.001, 0.003, 0.0)
+	bone.add_child(chair_node)
+	chair = chair_node
+
+
+func _update_chair_transform() -> void:
+	# Keep the chair upright relative to the boss while the hand follows the
+	# animation: the BoneAttachment carries the grip, the basis cancels the
+	# hand roll so the chair does not twist through the torso in idle.
+	if chair == null or chair_bone == null or model == null:
+		return
+	if not is_instance_valid(chair) or not is_instance_valid(chair_bone):
+		return
+	var hand := chair_bone.global_transform.origin
+	var mrot := model.global_basis.orthonormalized()
+	var model_basis := Basis(Vector3(0, 1, 0), Vector3(1, 0, 0), Vector3(0, 0, -1))
+	chair.global_transform = Transform3D(mrot * model_basis, hand + mrot * chair_offset)
+
+
+func _process(_delta: float) -> void:
+	pass  # chair follows the hand BoneAttachment, like the player keyboard
+
+
 func _attach_keyboard() -> void:
 	var model_root: Node3D = $Model/Visual/BalarralsModel
 	var skeleton := AnimSetup.find_skeleton(model_root)
@@ -188,8 +250,10 @@ func _attach_keyboard() -> void:
 	var basis := Basis(Quaternion(Vector3(1.0, 1.0, 0.0).normalized(), PI))
 	var mirrored := Basis(-basis.x, basis.y, basis.z)
 	weapon_node.basis = mirrored
-	weapon_node.scale = Vector3(0.28, 0.28 * 0.40, 0.28)
-	weapon_node.position = Vector3(-0.02, 0.16, 0.0)
+	# Boss model root is scaled 100x (FBX in cm), so the weapon transform
+	# must be divided by 100/1.7568 to match the player's world size.
+	weapon_node.scale = Vector3(0.00492, 0.00492 * 0.40, 0.00492)
+	weapon_node.position = Vector3(-0.00035, 0.00281, 0.0)
 	bone.add_child(weapon_node)
 	# Key legends emissive, as on the player, so the prop reads at night.
 	for mi in _find_meshes(weapon_node):
@@ -427,6 +491,11 @@ func _decide() -> void:
 	var spam: Dictionary = balance.get("punish", {})
 	var spam_count := int(spam.get("player_spam_count", 3))
 	var player_spamming: bool = player_attack_count >= spam_count and player_attack_window > 0.0
+	# Intro taunt: one taunt when the player first comes into aggro range.
+	if not taunt_played and dist <= AGGRO_RANGE and state == State.CHASE:
+		taunt_played = true
+		_start_taunt()
+		return
 	var player_attacking: bool = int(player.get("state")) == 1 or int(player.get("state")) == 2
 	var dodge_data: Dictionary = balance.get("dodge", {})
 	var taunt_data: Dictionary = balance.get("taunt", {})
@@ -757,7 +826,10 @@ func _anim_locomotion(delta: float, lateral: float, back: float, speed: float) -
 		return
 	boss_moving = true
 	AnimSetup.enter_lock_locomotion(anim_tree)
-	anim_tree.set("parameters/lock_locomotion/blend_position", Vector2(clampf(lateral, -1.0, 1.0), clampf(back, 0.0, 1.0)))
+	# Lateral input = pure strafe (the 5-point boss blend has the walk strafes
+	# at y=0); forward/back keeps the walk point at y=0.5.
+	var y := 0.0 if absf(lateral) > 0.1 else clampf(back, 0.0, 1.0)
+	anim_tree.set("parameters/lock_locomotion/blend_position", Vector2(clampf(lateral, -1.0, 1.0), y))
 
 
 func _update_flash(_delta: float) -> void:
@@ -851,6 +923,7 @@ func reset_combat() -> void:
 	attack_count = 0
 	dodge_traveled = 0.0
 	dodge_side = 1
+	taunt_played = false
 	fireball_spawned = false
 	if anim_tree != null and anim_playback != null:
 		AnimSetup.reset_animation(anim_tree, anim_playback)
